@@ -2,12 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
-val buggsWebUrl = providers.gradleProperty("buggsWebUrl")
-    .orElse("https://example.invalid")
-    .get()
-require(buggsWebUrl.startsWith("https://") || buggsWebUrl.startsWith("http://")) {
-    "buggsWebUrl must start with https:// or http://"
-}
+
 android {
     namespace = "io.github.souhelin.buggsai"
     compileSdk = 35
@@ -15,22 +10,17 @@ android {
         applicationId = "io.github.souhelin.buggsai"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0-gguf"
     }
-    buildFeatures { buildConfig = true }
-    buildTypes {
-        debug {
-            buildConfigField("String", "BUGGS_WEB_URL", "\"$buggsWebUrl\"")
-        }
-        release {
-            isMinifyEnabled = false
-            buildConfigField("String", "BUGGS_WEB_URL", "\"$buggsWebUrl\"")
-        }
-    }
+    buildFeatures { buildConfig = false }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    implementation("androidx.webkit:webkit:1.12.1")
 }
