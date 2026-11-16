@@ -85,6 +85,10 @@ class BuggsAndroidBridge(private val activity: MainActivity) {
         activity.runOnUiThread { activity.launchModelPicker() }
     }
 
+    fun onModelPickerCancelled() {
+        js("window.BuggsNative && window.BuggsNative.onModelPickerCancelled()")
+    }
+
     @JavascriptInterface
     fun selectedModelName(): String = activity.getPreferences(0).getString("gguf_model_name", "") ?: ""
 
@@ -216,8 +220,9 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 4317 || resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
+        if (requestCode != 4317) return
+        if (resultCode != RESULT_OK) { bridge.onModelPickerCancelled(); return }
+        val uri = data?.data ?: run { bridge.onModelPickerCancelled(); return }
         Thread {
             try {
                 val name = queryDisplayName(uri)
@@ -225,8 +230,7 @@ class MainActivity : Activity() {
                 val modelDir = File(filesDir, "models").apply { mkdirs() }
                 val target = File(modelDir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
                 val temp = File(modelDir, target.name + ".part")
-                val available = modelDir.usableSpace
-                contentResolver.openInputStream(uri)?.use { input ->
+                        contentResolver.openInputStream(uri)?.use { input ->
                     FileOutputStream(temp).use { output ->
                         val buffer = ByteArray(1024 * 1024)
                         while (true) {
