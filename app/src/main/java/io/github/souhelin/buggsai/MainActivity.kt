@@ -96,6 +96,10 @@ class BuggsAndroidBridge(private val activity: MainActivity) {
     fun isModelLoaded(): Boolean = engine != null
 
     @JavascriptInterface
+    fun isSystemDarkMode(): Boolean =
+        (activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    @JavascriptInterface
     fun loadSelectedModel() {
         val path = activity.getPreferences(0).getString("gguf_model_path", null)
         val name = selectedModelName()
