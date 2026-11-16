@@ -104,29 +104,29 @@ jobs:
               "geração dos kernels OpenCL",
           )
           remove(
-              r"^[ \\t]*# OpenCL backend\\n[ \\t]*\\$\\{SRC_DIR\\}/ggml-opencl/ggml-opencl\\.cpp\\n[ \\t]*\\$\\{GGML_OPENCL_KERNEL_HEADERS\\}\\n",
+              r"^[ \t]*# OpenCL backend\n[ \t]*\$\{SRC_DIR\}/ggml-opencl/ggml-opencl\.cpp\n[ \t]*\$\{GGML_OPENCL_KERNEL_HEADERS\}\n",
               "fonte OpenCL da biblioteca",
           )
           remove(
-              r"^[ \\t]*# OpenCL headers \\(third_party, relative to repo root\\)\\n[ \\t]*\\$\\{SRC_DIR\\}/\\.\\./\\.\\./\\.\\./\\.\\./third_party/OpenCL-Headers\\n",
+              r"^[ \t]*# OpenCL headers \(third_party, relative to repo root\)\n[ \t]*\$\{SRC_DIR\}/\.\./\.\./\.\./\.\./third_party/OpenCL-Headers\n",
               "headers OpenCL",
           )
           remove(
-              r"^[ \\t]*# OpenCL backend \\(Adreno\\)\\n(?:[ \\t]*-DLM_GGML_[^\\n]*OPENCL[^\\n]*\\n)+",
+              r"^[ \t]*# OpenCL backend \(Adreno\)\n(?:[ \t]*-DLM_GGML_[^\n]*OPENCL[^\n]*\n)+",
               "defines OpenCL",
           )
           remove(
-              r"^[ \\t]*# OpenCL stub \\(runtime link via jniLibs stub \\.so\\)\\n[ \\t]*set\\(OPENCL_STUB[^\\n]*\\)\\n\\n"
-              r"[ \\t]*target_link_directories\\(llamakt PRIVATE\\n"
-              r"[ \\t]*\\$\\{CMAKE_CURRENT_SOURCE_DIR\\}/\\.\\./jniLibs/\\$\\{ANDROID_ABI\\}\\n"
-              r"[ \\t]*\\)\\n\\n",
+              r"^[ \t]*# OpenCL stub \(runtime link via jniLibs stub \.so\)\n[ \t]*set\(OPENCL_STUB[^\n]*\)\n\n"
+              r"[ \t]*target_link_directories\(llamakt PRIVATE\n"
+              r"[ \t]*\$\{CMAKE_CURRENT_SOURCE_DIR\}/\.\./jniLibs/\$\{ANDROID_ABI\}\n"
+              r"[ \t]*\)\n\n",
               "stub e diretório de link OpenCL",
           )
-          remove(r"^[ \\t]*OpenCL\\n", "linkagem -lOpenCL")
+          remove(r"^[ \t]*OpenCL\n", "linkagem -lOpenCL")
 
           forbidden = ("GGML_OPENCL", "ggml-opencl", "OPENCL_STUB")
           leftovers = [item for item in forbidden if item in source]
-          if leftovers or re.search(r"^\\s*OpenCL\\s*$", source, re.MULTILINE):
+          if leftovers or re.search(r"^\s*OpenCL\s*$", source, re.MULTILINE):
               raise SystemExit(f"Configuração OpenCL ainda presente: {leftovers or ['OpenCL']}")
           cmake.write_text(source)
           print("Backend OpenCL removido; CPU e Vulkan preservados.")
