@@ -1,26 +1,46 @@
-# BUGGS
+# BUGGS para Android — GGUF local
 
-Este repositório contém um projeto Android para empacotar uma versão web publicada do BUGGS em um APK instalável.
+Aplicativo Android independente que empacota o código do pacote **BuggsAI-GGUF** em `app/src/main/assets`. Não depende de uma URL de hospedagem nem do runtime Perchance durante a execução.
 
 ## Gerar APK pelo GitHub
 
-1. Publique a interface web funcional do BUGGS em uma URL acessível pelo celular.
-2. Abra a aba **Actions** deste repositório.
-3. Selecione **Build BUGGS Android APK** e clique em **Run workflow**.
-4. Informe a URL da versão web publicada do BUGGS.
-5. Aguarde a execução terminar.
-6. Abra a execução concluída e baixe o artefato **BUGGS-Android-debug**.
+1. Abra **Actions** neste repositório.
+2. Execute **Build BUGGS Android APK** (ou aguarde o build automático após alterações em `app/`).
+3. Quando terminar, abra a execução e baixe o artefato **BUGGS-Android-debug**.
+4. Extraia o ZIP e instale `app-debug.apk` no Android.
 
-O arquivo gerado é um APK de depuração, sem assinatura de distribuição. Ele serve para instalação e testes. Uma versão release assinada exige uma chave privada guardada nos GitHub Actions Secrets.
+O APK é de depuração. Não é uma versão release assinada.
 
-## Limitação importante
+## Configurar o modelo GGUF
 
-Este APK é um contêiner Android WebView: ele abre a URL fornecida ao iniciar. Ele não transforma automaticamente arquivos Perchance/PJS em uma aplicação offline. A URL precisa apontar para uma versão web que já funcione.
+O app usa a API compatível com OpenAI do `llama.cpp`.
 
-O projeto GGUF também depende de um servidor llama.cpp acessível pelo aparelho. Em Android, 127.0.0.1 aponta para o próprio celular; para um servidor em outro computador, use um endereço de rede alcançável pelo telefone e mantenha-o protegido. O manifesto permite HTTP para compatibilidade com servidores locais; prefira HTTPS para o site e não exponha o servidor GGUF à internet.
+- Servidor no mesmo aparelho: `http://127.0.0.1:8080/v1`.
+- Servidor em outro computador na mesma rede: informe o IP local desse computador, por exemplo `http://192.168.0.20:8080/v1`.
+- O servidor precisa aceitar CORS da origem `https://appassets.androidplatform.net`.
+- Não exponha o servidor à internet nem deixe uma API sem autenticação acessível por redes públicas.
 
-## Estrutura Android
+O APK não inclui os pesos GGUF. O arquivo do modelo precisa ser carregado pelo servidor llama.cpp.
 
-- app/ — aplicativo Android WebView.
-- .github/workflows/build-android-apk.yml — geração manual do APK no GitHub Actions.
-- settings.gradle.kts e build.gradle.kts — configuração Gradle.
+## Portabilidade e recursos
+
+- A interface e os módulos `genui.js`, `models.js`, `code-ide.js` e `multiagent.js` foram copiados do pacote GGUF enviado.
+- As 25 funções JavaScript de `main.pjs` relacionadas a pesquisa, filtros, operadores, calendário e Bluesky foram convertidas para `src/perchance-standalone.js` e expostas ao front-end.
+- A pesquisa DuckDuckGo usa uma ponte Android limitada aos domínios oficiais do DuckDuckGo, contornando a restrição CORS do WebView sem abrir acesso HTTP arbitrário pela ponte.
+- Conversas e preferências são mantidas no armazenamento local do WebView.
+
+## Limitações conhecidas
+
+- A geração de imagens do Perchance dependia de um plugin remoto e não foi portada. A interface informa que esse recurso não está disponível nesta versão Android.
+- A busca e os resultados DuckDuckGo são obtidos pela ponte nativa. A leitura de páginas externas na pesquisa profunda depende de CORS do site consultado e pode não funcionar em alguns domínios.
+- O servidor GGUF precisa estar acessível pela rede do aparelho. Em celular, `127.0.0.1` significa o próprio celular, não o computador.
+
+## Compilar localmente
+
+Requisitos: JDK 17 e Gradle 8.9.
+
+```bash
+gradle --no-daemon :app:assembleDebug
+```
+
+APK: `app/build/outputs/apk/debug/app-debug.apk`.
