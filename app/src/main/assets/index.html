@@ -1202,6 +1202,11 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
 
   function getTheme() {
     if (themeMode !== "auto") return themeMode;
+    try {
+      if (window.BuggsAndroidBridge && typeof window.BuggsAndroidBridge.isSystemDarkMode === "function") {
+        return window.BuggsAndroidBridge.isSystemDarkMode() ? "dark" : "light";
+      }
+    } catch (_e) {}
     return (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
   }
   function applyTheme() {
@@ -1211,6 +1216,8 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
     document.body.classList.remove("dark", "light");
     document.body.classList.add(t);
     document.body.style.background = t === "dark" ? "#000000" : "#FFFFFF";
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.setAttribute("content", t === "dark" ? "#0A0A0A" : "#FFFFFF");
     try {
       document.querySelectorAll("#themeRow button").forEach(b => {
         b.classList.toggle("m3-seg-on", b.dataset.theme === themeMode);
