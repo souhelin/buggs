@@ -78,7 +78,7 @@
     return new Promise(function (resolve, reject) {
       try {
         if (!getSelectedName()) throw new Error("Escolha um arquivo GGUF primeiro.");
-        if (loadResolve) loadResolve(null);
+        if (loadResolve) { loadResolve.reject(new Error("Carregamento substituído por uma nova solicitação.")); loadResolve = null; }
         loadResolve = { resolve: resolve, reject: reject };
         bridge().loadSelectedModel();
       } catch (e) { reject(e); }
