@@ -29,6 +29,7 @@ import java.util.concurrent.Executors
 class BuggsAndroidBridge(private val activity: MainActivity) {
     private val executor = Executors.newSingleThreadExecutor()
     @Volatile private var engine: LlamaEngine? = null
+    @Volatile private var loadedModelPath: String? = null
 
     private fun js(code: String) {
         activity.runOnUiThread { activity.webViewRef()?.evaluateJavascript(code, null) }
@@ -93,7 +94,7 @@ class BuggsAndroidBridge(private val activity: MainActivity) {
     fun selectedModelName(): String = activity.getPreferences(0).getString("gguf_model_name", "") ?: ""
 
     @JavascriptInterface
-    fun isModelLoaded(): Boolean = engine != null
+    fun isModelLoaded(): Boolean = engine != null && loadedModelPath == activity.getPreferences(0).getString("gguf_model_path", null)
 
     @JavascriptInterface
     fun isSystemDarkMode(): Boolean =
@@ -111,12 +112,16 @@ class BuggsAndroidBridge(private val activity: MainActivity) {
             try {
                 engine?.free()
                 engine = null
+                loadedModelPath = null
                 js("window.BuggsNative && window.BuggsNative.onModelProgress('Preparando o modelo…')")
                 val loaded = LlamaEngine()
                 loaded.load(path = path, nGpuLayers = 0, nCtx = 2048, nThreads = 0)
                 engine = loaded
+                loadedModelPath = path
                 js("window.BuggsNative && window.BuggsNative.onModelLoaded(${jsString(name)})")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                engine = null
+                loadedModelPath = null
                 js("window.BuggsNative && window.BuggsNative.onModelLoadError(${jsString(e.message ?: "Falha ao carregar o modelo")})")
             }
         }
@@ -159,11 +164,12 @@ class BuggsAndroidBridge(private val activity: MainActivity) {
             .putString("gguf_model_path", path)
             .putString("gguf_model_name", name)
             .apply()
+        executor.execute { engine?.free(); engine = null; loadedModelPath = null }
         js("window.BuggsNative && window.BuggsNative.onModelSelected(${jsString(name)},$size)")
     }
 
     fun shutdown() {
-        executor.execute { engine?.free(); engine = null }
+        executor.execute { engine?.free(); engine = null; loadedModelPath = null }
         executor.shutdown()
     }
 }
