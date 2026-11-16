@@ -56,11 +56,16 @@ jobs:
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
       - name: Install Android NDK and CMake
+        shell: bash
         run: |
-          sdkmanager "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-          echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -perm -u+x | sort -V | tail -n 1)"
+          test -n "$SDKMANAGER"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmake/3.22.1/bin" >> "$GITHUB_PATH"
       - name: Fetch pinned llama.cpp Android engine
         run: |
           mkdir -p libs
@@ -70,7 +75,6 @@ jobs:
       - name: Prepare native llama.cpp sources
         run: |
           bash libs/llama.kt/scripts/bootstrap.sh
-          bash libs/llama.kt/scripts/build-opencl.sh
           sed -i 's/plugins { id("com.android.library") }/plugins { id("com.android.library"); id("org.jetbrains.kotlin.android") }/' libs/llama.kt/llama-kt/build.gradle.kts
       - name: Build standalone APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
