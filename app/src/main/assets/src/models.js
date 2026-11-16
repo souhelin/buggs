@@ -117,6 +117,9 @@
     });
   }
   window.BuggsNative = {
+    onModelPickerCancelled: function () {
+      if (pickResolve) { pickResolve(null); pickResolve = null; }
+    },
     onModelSelected: function (name) {
       selectedName = String(name || "");
       loaded = false;
