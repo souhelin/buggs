@@ -8,19 +8,23 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "io.github.souhelin.buggsai"
-        minSdk = 24
+        minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0.0-gguf"
+        versionCode = 3
+        versionName = "3.0.0-ondevice"
+        ndk { abiFilters += "arm64-v8a" }
     }
+    ndkVersion = "27.2.12479018"
     buildFeatures { buildConfig = false }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions { jvmTarget = "21" }
 }
 
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
+    implementation(project(":llama-kt"))
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }
