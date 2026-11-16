@@ -3,18 +3,38 @@ package io.github.souhelin.buggsai
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.database.Cursor
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
-import java.io.ByteArrayOutputStream
+import com.tensai.llamakt.ChatMessage
+import com.tensai.llamakt.LlamaEngine
+import com.tensai.llamakt.SamplingParams
+import com.tensai.llamakt.chat
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Executors
 
-class BuggsAndroidBridge {
+class BuggsAndroidBridge(private val activity: MainActivity) {
+    private val executor = Executors.newSingleThreadExecutor()
+    @Volatile private var engine: LlamaEngine? = null
+
+    private fun js(code: String) {
+        activity.runOnUiThread { activity.webViewRef()?.evaluateJavascript(code, null) }
+    }
+    private fun jsString(value: String) = JSONObject.quote(value)
+
     @JavascriptInterface
     fun fetchDuckDuckGo(rawUrl: String): String {
         if (rawUrl.length > 4096) return ""
@@ -40,7 +60,7 @@ class BuggsAndroidBridge {
                 }
                 if (code !in 200..299) return ""
                 val input = connection.inputStream
-                val output = ByteArrayOutputStream()
+                val output = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
                 var total = 0
                 while (true) {
@@ -59,11 +79,95 @@ class BuggsAndroidBridge {
         }
         return ""
     }
+
+    @JavascriptInterface
+    fun pickModelFile() {
+        activity.runOnUiThread { activity.launchModelPicker() }
+    }
+
+    @JavascriptInterface
+    fun selectedModelName(): String = activity.getPreferences(0).getString("gguf_model_name", "") ?: ""
+
+    @JavascriptInterface
+    fun isModelLoaded(): Boolean = engine != null
+
+    @JavascriptInterface
+    fun loadSelectedModel() {
+        val path = activity.getPreferences(0).getString("gguf_model_path", null)
+        val name = selectedModelName()
+        if (path.isNullOrBlank() || !File(path).isFile) {
+            js("window.BuggsNative && window.BuggsNative.onModelLoadError('Escolha um arquivo GGUF primeiro.')")
+            return
+        }
+        executor.execute {
+            try {
+                engine?.free()
+                engine = null
+                js("window.BuggsNative && window.BuggsNative.onModelProgress('Preparando o modelo…')")
+                val loaded = LlamaEngine()
+                loaded.load(path = path, nGpuLayers = 0, nCtx = 2048, nThreads = 0)
+                engine = loaded
+                js("window.BuggsNative && window.BuggsNative.onModelLoaded(${jsString(name)})")
+            } catch (e: Exception) {
+                js("window.BuggsNative && window.BuggsNative.onModelLoadError(${jsString(e.message ?: "Falha ao carregar o modelo")})")
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun generate(requestId: String, prompt: String, temperature: Double, maxTokens: Int) {
+        val active = engine
+        if (active == null) {
+            js("window.BuggsNative && window.BuggsNative.onGenerationError(${jsString(requestId)},'Nenhum modelo GGUF carregado.')")
+            return
+        }
+        executor.execute {
+            val result = StringBuilder()
+            try {
+                runBlocking {
+                    active.chat(
+                        listOf(ChatMessage("user", prompt)),
+                        SamplingParams(
+                            nPredict = maxTokens.coerceIn(32, 2048),
+                            temperature = temperature.toFloat().coerceIn(0f, 2f)
+                        )
+                    ).collect { token ->
+                        result.append(token)
+                        js("window.BuggsNative && window.BuggsNative.onToken(${jsString(requestId)},${jsString(token)})")
+                    }
+                }
+                js("window.BuggsNative && window.BuggsNative.onGenerationComplete(${jsString(requestId)})")
+            } catch (e: Exception) {
+                js("window.BuggsNative && window.BuggsNative.onGenerationError(${jsString(requestId)},${jsString(e.message ?: "Erro na inferência GGUF")})")
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun cancelGeneration() {
+        engine?.interrupt()
+    }
+
+    fun onModelCopied(name: String, path: String, size: Long) {
+        activity.getPreferences(0).edit()
+            .putString("gguf_model_path", path)
+            .putString("gguf_model_name", name)
+            .apply()
+        js("window.BuggsNative && window.BuggsNative.onModelSelected(${jsString(name)},$size)")
+    }
+
+    fun shutdown() {
+        executor.execute { engine?.free(); engine = null }
+        executor.shutdown()
+    }
 }
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var assetLoader: WebViewAssetLoader
+    private lateinit var bridge: BuggsAndroidBridge
+
+    fun webViewRef(): WebView? = if (::webView.isInitialized) webView else null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,6 +175,7 @@ class MainActivity : Activity() {
         assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
+        bridge = BuggsAndroidBridge(this)
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -80,17 +185,14 @@ class MainActivity : Activity() {
             settings.setSupportMultipleWindows(false)
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            // The GGUF adapter may connect to a local HTTP llama-server.
-            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            addJavascriptInterface(BuggsAndroidBridge(), "BuggsAndroidBridge")
+            addJavascriptInterface(bridge, "BuggsAndroidBridge")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
                     assetLoader.shouldInterceptRequest(request.url)
-
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val uri = request.url
                     if (uri.host == "appassets.androidplatform.net") return false
-                    if (uri.scheme == "https" || uri.scheme == "http") {
+                    if (uri.scheme == "https") {
                         try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) {}
                     }
                     return true
@@ -102,12 +204,69 @@ class MainActivity : Activity() {
         setContentView(webView)
     }
 
+    fun launchModelPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream", "application/x-gguf", "*/*"))
+        }
+        startActivityForResult(intent, 4317)
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 4317 || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        Thread {
+            try {
+                val name = queryDisplayName(uri)
+                if (!name.lowercase().endsWith(".gguf")) throw IllegalArgumentException("Selecione um arquivo com extensão .gguf.")
+                val modelDir = File(filesDir, "models").apply { mkdirs() }
+                val target = File(modelDir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+                val temp = File(modelDir, target.name + ".part")
+                val available = modelDir.usableSpace
+                contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(temp).use { output ->
+                        val buffer = ByteArray(1024 * 1024)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            output.write(buffer, 0, n)
+                        }
+                        output.fd.sync()
+                    }
+                } ?: throw IllegalStateException("Não foi possível ler o arquivo selecionado.")
+                if (!temp.renameTo(target)) {
+                    temp.copyTo(target, overwrite = true)
+                    temp.delete()
+                }
+                runOnUiThread { bridge.onModelCopied(name, target.absolutePath, target.length()) }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    webView.evaluateJavascript("window.BuggsNative && window.BuggsNative.onModelLoadError(${JSONObject.quote(e.message ?: "Falha ao importar arquivo")})", null)
+                }
+            }
+        }.start()
+    }
+
+    private fun queryDisplayName(uri: Uri): String {
+        var cursor: Cursor? = null
+        return try {
+            cursor = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            if (cursor != null && cursor.moveToFirst()) cursor.getString(0) ?: "modelo.gguf" else "modelo.gguf"
+        } finally {
+            cursor?.close()
+        }
+    }
+
     @Deprecated("Deprecated in Android API")
     override fun onBackPressed() {
         if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 
     override fun onDestroy() {
+        if (::bridge.isInitialized) bridge.shutdown()
         if (::webView.isInitialized) webView.destroy()
         super.onDestroy()
     }
