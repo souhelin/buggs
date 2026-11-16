@@ -72,8 +72,13 @@ jobs:
           git clone https://github.com/tensai-app/llama.kt libs/llama.kt
           git -C libs/llama.kt checkout 9b0faa436acc7ba15484b9cd0de1643751a7fd47
           git -C libs/llama.kt submodule update --init --recursive
+      - name: Install Vulkan shader compiler required by llama.kt bootstrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslc
       - name: Prepare native llama.cpp sources
         run: |
+          command -v glslc
           bash libs/llama.kt/scripts/bootstrap.sh
           sed -i 's/plugins { id("com.android.library") }/plugins { id("com.android.library"); id("org.jetbrains.kotlin.android") }/' libs/llama.kt/llama-kt/build.gradle.kts
       - name: Build standalone APK
