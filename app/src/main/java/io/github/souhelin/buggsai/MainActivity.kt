@@ -130,7 +130,6 @@ class BuggsAndroidBridge(private val activity: MainActivity) {
             return
         }
         executor.execute {
-            val result = StringBuilder()
             try {
                 runBlocking {
                     active.chat(
@@ -140,7 +139,6 @@ class BuggsAndroidBridge(private val activity: MainActivity) {
                             temperature = temperature.toFloat().coerceIn(0f, 2f)
                         )
                     ).collect { token ->
-                        result.append(token)
                         js("window.BuggsNative && window.BuggsNative.onToken(${jsString(requestId)},${jsString(token)})")
                     }
                 }
@@ -231,23 +229,33 @@ class MainActivity : Activity() {
             try {
                 val name = queryDisplayName(uri)
                 if (!name.lowercase().endsWith(".gguf")) throw IllegalArgumentException("Selecione um arquivo com extensão .gguf.")
-                val modelDir = File(filesDir, "models").apply { mkdirs() }
+                val modelDir = (getExternalFilesDirs("models").filterNotNull().maxByOrNull { it.usableSpace }
+                    ?: File(filesDir, "models")).apply { mkdirs() }
                 val target = File(modelDir, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
                 val temp = File(modelDir, target.name + ".part")
-                        contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(temp).use { output ->
-                        val buffer = ByteArray(1024 * 1024)
-                        while (true) {
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            output.write(buffer, 0, n)
+                val expectedSize = queryFileSize(uri)
+                if (expectedSize > 0 && modelDir.usableSpace < expectedSize + 128L * 1024L * 1024L) {
+                    throw IllegalStateException("Espaço insuficiente para importar o GGUF. Libere espaço e tente novamente.")
+                }
+                try {
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(temp).use { output ->
+                            val buffer = ByteArray(1024 * 1024)
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                output.write(buffer, 0, n)
+                            }
+                            output.fd.sync()
                         }
-                        output.fd.sync()
+                    } ?: throw IllegalStateException("Não foi possível ler o arquivo selecionado.")
+                    if (!temp.renameTo(target)) {
+                        temp.copyTo(target, overwrite = true)
+                        temp.delete()
                     }
-                } ?: throw IllegalStateException("Não foi possível ler o arquivo selecionado.")
-                if (!temp.renameTo(target)) {
-                    temp.copyTo(target, overwrite = true)
+                } catch (e: Exception) {
                     temp.delete()
+                    throw e
                 }
                 runOnUiThread { bridge.onModelCopied(name, target.absolutePath, target.length()) }
             } catch (e: Exception) {
@@ -263,6 +271,19 @@ class MainActivity : Activity() {
         return try {
             cursor = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             if (cursor != null && cursor.moveToFirst()) cursor.getString(0) ?: "modelo.gguf" else "modelo.gguf"
+        } finally {
+            cursor?.close()
+        }
+    }
+
+    private fun queryFileSize(uri: Uri): Long {
+        var cursor: Cursor? = null
+        return try {
+            cursor = contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+            if (cursor != null && cursor.moveToFirst()) {
+                val column = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (column >= 0) cursor.getLong(column) else -1L
+            } else -1L
         } finally {
             cursor?.close()
         }
