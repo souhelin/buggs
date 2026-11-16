@@ -80,6 +80,58 @@ jobs:
         run: |
           command -v glslc
           bash libs/llama.kt/scripts/bootstrap.sh
+
+          # The upstream CMakeLists enables OpenCL unconditionally and links
+          # -lOpenCL, but Android does not provide this library in the NDK.
+          # BUGGS uses the CPU backend, so remove only the optional OpenCL
+          # backend while keeping the Android Vulkan backend available.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          cmake = Path("libs/llama.kt/llama-kt/src/main/cpp/CMakeLists.txt")
+          source = cmake.read_text()
+
+          def remove(pattern: str, description: str) -> None:
+              global source
+              updated, count = re.subn(pattern, "", source, count=1, flags=re.MULTILINE | re.DOTALL)
+              if count != 1:
+                  raise SystemExit(f"Patch OpenCL falhou: bloco não encontrado: {description}")
+              source = updated
+
+          remove(
+              r"# ── OpenCL kernel embedding ─.*?(?=# ── Library target ─)",
+              "geração dos kernels OpenCL",
+          )
+          remove(
+              r"^[ \\t]*# OpenCL backend\\n[ \\t]*\\$\\{SRC_DIR\\}/ggml-opencl/ggml-opencl\\.cpp\\n[ \\t]*\\$\\{GGML_OPENCL_KERNEL_HEADERS\\}\\n",
+              "fonte OpenCL da biblioteca",
+          )
+          remove(
+              r"^[ \\t]*# OpenCL headers \\(third_party, relative to repo root\\)\\n[ \\t]*\\$\\{SRC_DIR\\}/\\.\\./\\.\\./\\.\\./\\.\\./third_party/OpenCL-Headers\\n",
+              "headers OpenCL",
+          )
+          remove(
+              r"^[ \\t]*# OpenCL backend \\(Adreno\\)\\n(?:[ \\t]*-DLM_GGML_[^\\n]*OPENCL[^\\n]*\\n)+",
+              "defines OpenCL",
+          )
+          remove(
+              r"^[ \\t]*# OpenCL stub \\(runtime link via jniLibs stub \\.so\\)\\n[ \\t]*set\\(OPENCL_STUB[^\\n]*\\)\\n\\n"
+              r"[ \\t]*target_link_directories\\(llamakt PRIVATE\\n"
+              r"[ \\t]*\\$\\{CMAKE_CURRENT_SOURCE_DIR\\}/\\.\\./jniLibs/\\$\\{ANDROID_ABI\\}\\n"
+              r"[ \\t]*\\)\\n\\n",
+              "stub e diretório de link OpenCL",
+          )
+          remove(r"^[ \\t]*OpenCL\\n", "linkagem -lOpenCL")
+
+          forbidden = ("GGML_OPENCL", "ggml-opencl", "OPENCL_STUB")
+          leftovers = [item for item in forbidden if item in source]
+          if leftovers or re.search(r"^\\s*OpenCL\\s*$", source, re.MULTILINE):
+              raise SystemExit(f"Configuração OpenCL ainda presente: {leftovers or ['OpenCL']}")
+          cmake.write_text(source)
+          print("Backend OpenCL removido; CPU e Vulkan preservados.")
+          PY
+
           sed -i 's/plugins { id("com.android.library") }/plugins { id("com.android.library"); id("org.jetbrains.kotlin.android") }/' libs/llama.kt/llama-kt/build.gradle.kts
       - name: Build standalone APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
