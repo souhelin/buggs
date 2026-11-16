@@ -863,22 +863,20 @@
           <p class="text-xs opacity-70">1. Você envia. 2. O orquestrador interpreta. 3. Os agentes executam em paralelo. 4. A segurança verifica. 5. Resposta final. As atividades reais aparecem durante a geração e o log fica salvo em cada resposta.</p>
         </section>
         <section data-cfg-body="gguf">
-          <p class="cfg-sec-title">Motor de IA — somente GGUF</p>
-          <p class="text-xs opacity-70" style="margin-bottom:10px">O BUGGS envia as solicitações diretamente ao servidor local compatível com a API do llama.cpp. Não existe fallback para Perchance ou outro provedor de LLM.</p>
+          <p class="cfg-sec-title">Motor GGUF — processamento no próprio Android</p>
+          <p class="text-xs opacity-70" style="margin-bottom:10px">Escolha um arquivo .gguf do armazenamento. O modelo será copiado para a área privada do BUGGS e executado localmente com llama.cpp. Não precisa de servidor externo.</p>
           <div class="space-y-2">
-            <label class="text-xs" for="ggufEndpointInput">Endereço da API (base /v1)</label>
-            <input id="ggufEndpointInput" type="url" placeholder="http://127.0.0.1:8080/v1" class="w-full px-3 py-2 rounded-xl text-sm bg-white/10 border border-white/10" />
-            <label class="text-xs" for="ggufModelInput">ID do modelo carregado no servidor</label>
-            <input id="ggufModelInput" type="text" placeholder="local-model" class="w-full px-3 py-2 rounded-xl text-sm bg-white/10 border border-white/10" />
-            <label class="text-xs" for="ggufApiKeyInput">Chave API (opcional)</label>
-            <input id="ggufApiKeyInput" type="password" autocomplete="off" placeholder="Deixe vazio se não houver chave" class="w-full px-3 py-2 rounded-xl text-sm bg-white/10 border border-white/10" />
+            <label class="text-xs" for="ggufModelInput">Modelo selecionado</label>
+            <input id="ggufModelInput" type="text" readonly placeholder="Nenhum arquivo GGUF selecionado" class="w-full px-3 py-2 rounded-xl text-sm bg-white/10 border border-white/10" />
+            <button id="ggufPickBtn" class="w-full py-2 rounded-xl text-sm border border-white/10 bg-white/5">Escolher arquivo .gguf</button>
+            <button id="ggufTestBtn" class="w-full py-2 rounded-xl text-sm">Carregar modelo no aparelho</button>
             <div class="grid grid-cols-2 gap-2">
               <div><label class="text-xs" for="ggufTemperatureInput">Temperatura</label><input id="ggufTemperatureInput" type="number" min="0" max="2" step="0.1" class="w-full px-3 py-2 rounded-xl text-sm bg-white/10 border border-white/10" /></div>
-              <div><label class="text-xs" for="ggufMaxTokensInput">Máx. tokens</label><input id="ggufMaxTokensInput" type="number" min="64" max="32768" step="256" class="w-full px-3 py-2 rounded-xl text-sm bg-white/10 border border-white/10" /></div>
+              <div><label class="text-xs" for="ggufMaxTokensInput">Máx. tokens</label><input id="ggufMaxTokensInput" type="number" min="32" max="2048" step="32" class="w-full px-3 py-2 rounded-xl text-sm bg-white/10 border border-white/10" /></div>
             </div>
-            <button id="ggufSaveBtn" class="w-full py-2 rounded-xl text-sm">Salvar configuração GGUF</button>
-            <button id="ggufTestBtn" class="w-full py-2 rounded-xl text-sm border border-white/10 bg-white/5">Testar conexão e detectar modelo</button>
-            <p id="ggufConnectionStatus" class="text-xs opacity-70" aria-live="polite">Conexão ainda não testada.</p>
+            <button id="ggufSaveBtn" class="w-full py-2 rounded-xl text-sm border border-white/10 bg-white/5">Salvar parâmetros</button>
+            <p id="ggufConnectionStatus" class="text-xs opacity-70" aria-live="polite">Nenhum modelo carregado.</p>
+            <p class="text-xs opacity-60">Requer Android 10 ou superior e aparelho ARM64. O modelo usa memória RAM; arquivos grandes podem deixar o aparelho lento ou não carregar. Comece com modelos pequenos e quantização Q4.</p>
           </div>
         </section>
         <section data-cfg-body="dados">
@@ -1204,6 +1202,11 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
 
   function getTheme() {
     if (themeMode !== "auto") return themeMode;
+    try {
+      if (window.BuggsAndroidBridge && typeof window.BuggsAndroidBridge.isSystemDarkMode === "function") {
+        return window.BuggsAndroidBridge.isSystemDarkMode() ? "dark" : "light";
+      }
+    } catch (_e) {}
     return (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
   }
   function applyTheme() {
@@ -1213,6 +1216,8 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
     document.body.classList.remove("dark", "light");
     document.body.classList.add(t);
     document.body.style.background = t === "dark" ? "#000000" : "#FFFFFF";
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.setAttribute("content", t === "dark" ? "#0A0A0A" : "#FFFFFF");
     try {
       document.querySelectorAll("#themeRow button").forEach(b => {
         b.classList.toggle("m3-seg-on", b.dataset.theme === themeMode);
@@ -3584,44 +3589,55 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
       if (!window.BuggsModels) return;
       const c = window.BuggsModels.getConfig();
       const set = (id, value) => { const el = $(id); if (el) el.value = value == null ? "" : String(value); };
-      set("ggufEndpointInput", c.baseUrl); set("ggufModelInput", c.model);
-      set("ggufApiKeyInput", c.apiKey); set("ggufTemperatureInput", c.temperature);
+      set("ggufModelInput", c.model);
+      set("ggufTemperatureInput", c.temperature);
       set("ggufMaxTokensInput", c.maxTokens);
     } catch (_e) {}
   }
   function saveGGUFSettings() {
     try {
-      const cfg = window.BuggsModels.configure({
-        baseUrl: $("ggufEndpointInput").value,
-        model: $("ggufModelInput").value,
-        apiKey: $("ggufApiKeyInput").value,
+      window.BuggsModels.configure({
         temperature: Number($("ggufTemperatureInput").value),
         maxTokens: Number($("ggufMaxTokensInput").value)
       });
-      modelId = "gguf-local"; persistModel(); paintModelBar(); save();
-      $("ggufConnectionStatus").textContent = "Configuração salva. Teste a conexão antes de enviar mensagens. Endpoint: " + cfg.baseUrl;
-      toast("Configuração GGUF salva");
+      paintModelBar(); save();
+      $("ggufConnectionStatus").textContent = "Parâmetros de inferência salvos.";
+      toast("Parâmetros GGUF salvos");
       return true;
     } catch (e) {
       if ($("ggufConnectionStatus")) $("ggufConnectionStatus").textContent = String(e.message || e);
       return false;
     }
   }
+  async function pickGGUFModel() {
+    const status = $("ggufConnectionStatus");
+    try {
+      if (status) status.textContent = "Abrindo armazenamento do Android…";
+      const result = await window.BuggsModels.selectModel();
+      if (!result) return;
+      const modelInput = $("ggufModelInput");
+      if (modelInput) modelInput.value = result.name;
+      paintModelBar();
+    } catch (e) {
+      if (status) status.textContent = "Falha ao selecionar: " + String(e.message || e);
+    }
+  }
   async function testGGUFSettings() {
     const status = $("ggufConnectionStatus");
     try {
       if (!saveGGUFSettings()) return;
-      if (status) status.textContent = "Conectando ao servidor GGUF…";
-      const result = await window.BuggsModels.checkConnection();
-      if (status) status.textContent = "Conectado. Modelo detectado: " + result.model;
-      const modelInput = $("ggufModelInput");
-      if (modelInput && result.model) { modelInput.value = result.model; window.BuggsModels.configure({ model: result.model }); }
-      toast("Servidor GGUF conectado");
+      if (status) status.textContent = "Carregando o GGUF na memória…";
+      const result = await window.BuggsModels.loadModel();
+      if (status) status.textContent = "Modelo pronto para uso neste aparelho: " + result.model;
+      paintModelBar();
+      toast("Modelo GGUF carregado");
     } catch (e) {
       if (status) status.textContent = "Falha: " + String(e.message || e);
+      paintModelBar();
     }
   }
   if ($("ggufSaveBtn")) $("ggufSaveBtn").onclick = saveGGUFSettings;
+  if ($("ggufPickBtn")) $("ggufPickBtn").onclick = pickGGUFModel;
   if ($("ggufTestBtn")) $("ggufTestBtn").onclick = testGGUFSettings;
 
   const CFG_TITLES = { aparencia: "Aparência", perfil: "Perfil", ia: "Personalidade", dados: "Backup", gguf: "Modelo GGUF" };
@@ -3721,7 +3737,16 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
 
   if (window.matchMedia) {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    if (mq.addEventListener) mq.addEventListener("change", () => { if (themeMode === "auto") applyTheme(); });
+    const refreshSystemTheme = () => {
+      if (themeMode === "auto") {
+        applyTheme();
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", getTheme() === "dark" ? "#0A0A0A" : "#FFFFFF");
+      }
+    };
+    if (mq.addEventListener) mq.addEventListener("change", refreshSystemTheme);
+    else if (mq.addListener) mq.addListener(refreshSystemTheme);
+    window.buggsRefreshSystemTheme = refreshSystemTheme;
   }
 
   // boot

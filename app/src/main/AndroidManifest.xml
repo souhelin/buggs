@@ -5,8 +5,9 @@
         android:allowBackup="false"
         android:label="BUGGS"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:usesCleartextTraffic="true">
+        android:hardwareAccelerated="true"
+        android:theme="@android:style/Theme.Material.DayNight.NoActionBar"
+        android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"

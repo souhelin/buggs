@@ -1,46 +1,43 @@
-# BUGGS para Android — GGUF local
+# BUGGS para Android — GGUF no próprio aparelho
 
-Aplicativo Android independente que empacota o código do pacote **BuggsAI-GGUF** em `app/src/main/assets`. Não depende de uma URL de hospedagem nem do runtime Perchance durante a execução.
+O BUGGS executa modelos GGUF localmente no Android usando llama.cpp via JNI. Não precisa de llama-server, computador externo ou API de LLM.
 
-## Gerar APK pelo GitHub
+## Como usar
 
-1. Abra **Actions** neste repositório.
-2. Execute **Build BUGGS Android APK** (ou aguarde o build automático após alterações em `app/`).
-3. Quando terminar, abra a execução e baixe o artefato **BUGGS-Android-debug**.
-4. Extraia o ZIP e instale `app-debug.apk` no Android.
+1. Instale o APK gerado pelo GitHub Actions.
+2. Abra Configurações → Modelo GGUF.
+3. Toque em **Escolher arquivo .gguf** e selecione o modelo no armazenamento do Android.
+4. O app copia o arquivo para sua pasta privada e mantém a cópia para os próximos usos.
+5. Toque em **Carregar modelo no aparelho**. Depois de carregar, converse normalmente.
 
-O APK é de depuração. Não é uma versão release assinada.
+O modelo não é incluído no APK. O usuário escolhe o arquivo GGUF que já possui no dispositivo. O arquivo é copiado para o armazenamento privado do app porque o motor nativo precisa de um caminho de arquivo local.
 
-## Configurar o modelo GGUF
+## Requisitos e limites
 
-O app usa a API compatível com OpenAI do `llama.cpp`.
+- Android 10 (API 29) ou superior.
+- Aparelho Android ARM64 (arm64-v8a).
+- O motor desta versão usa CPU; aceleração Vulkan/OpenCL não está ativada na configuração atual.
+- A RAM e o espaço livre limitam o tamanho do modelo. Em aparelhos com pouca memória, comece com GGUF pequeno (por exemplo, 0.5B–1.5B, quantização Q4). Modelos grandes podem falhar ao carregar ou deixar o aparelho sem memória.
+- O contexto inicial é 2048 tokens e o limite de geração é configurável até 2048 tokens.
+- Entrada de imagens não está implementada no motor local desta versão.
+- A pesquisa DuckDuckGo continua usando internet; a inferência GGUF em si funciona offline depois que o modelo está carregado.
 
-- Servidor no mesmo aparelho: `http://127.0.0.1:8080/v1`.
-- Servidor em outro computador na mesma rede: informe o IP local desse computador, por exemplo `http://192.168.0.20:8080/v1`.
-- O servidor precisa aceitar CORS da origem `https://appassets.androidplatform.net`.
-- Não exponha o servidor à internet nem deixe uma API sem autenticação acessível por redes públicas.
+## Tema
 
-O APK não inclui os pesos GGUF. O arquivo do modelo precisa ser carregado pelo servidor llama.cpp.
+O tema **Auto** acompanha o tema claro/escuro do Android. Também é possível selecionar Claro ou Escuro manualmente. A mudança do tema do sistema atualiza a interface quando o Android recria a atividade ou envia a alteração de configuração.
 
-## Portabilidade e recursos
+## Build no GitHub Actions
 
-- A interface e os módulos `genui.js`, `models.js`, `code-ide.js` e `multiagent.js` foram copiados do pacote GGUF enviado.
-- As 25 funções JavaScript de `main.pjs` relacionadas a pesquisa, filtros, operadores, calendário e Bluesky foram convertidas para `src/perchance-standalone.js` e expostas ao front-end.
-- A pesquisa DuckDuckGo usa uma ponte Android limitada aos domínios oficiais do DuckDuckGo, contornando a restrição CORS do WebView sem abrir acesso HTTP arbitrário pela ponte.
-- Conversas e preferências são mantidas no armazenamento local do WebView.
+1. Abra a aba **Actions**.
+2. Execute **Build BUGGS Android APK** (ou aguarde uma execução após mudanças no app).
+3. Baixe o artefato **BUGGS-Android-debug**.
+4. Extraia o ZIP e instale app-debug.apk.
 
-## Limitações conhecidas
+O workflow baixa uma versão fixa da biblioteca llama.kt, inicializa as dependências nativas llama.cpp e compila o APK com Android NDK. O artefato é de depuração, não uma versão release assinada.
 
-- A geração de imagens do Perchance dependia de um plugin remoto e não foi portada. A interface informa que esse recurso não está disponível nesta versão Android.
-- A busca e os resultados DuckDuckGo são obtidos pela ponte nativa. A leitura de páginas externas na pesquisa profunda depende de CORS do site consultado e pode não funcionar em alguns domínios.
-- O servidor GGUF precisa estar acessível pela rede do aparelho. Em celular, `127.0.0.1` significa o próprio celular, não o computador.
+## Tecnologia
 
-## Compilar localmente
-
-Requisitos: JDK 17 e Gradle 8.9.
-
-```bash
-gradle --no-daemon :app:assembleDebug
-```
-
-APK: `app/build/outputs/apk/debug/app-debug.apk`.
+- Interface web local empacotada no Android WebView.
+- Inferência nativa GGUF com llama.cpp/llama.kt (JNI).
+- Seleção de arquivos por Android Storage Access Framework.
+- Pesquisa DuckDuckGo por ponte Android restrita aos domínios oficiais.
