@@ -1,0 +1,48 @@
+name: Build BUGGS Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      web_url:
+        description: "URL HTTPS da versão web publicada do BUGGS"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Validate app URL
+        env:
+          BUGGS_WEB_URL: ${{ inputs.web_url }}
+        run: |
+          if [[ "$BUGGS_WEB_URL" != https://* && "$BUGGS_WEB_URL" != http://* ]]; then
+            echo "Informe uma URL começando com https:// ou http://"
+            exit 1
+          fi
+      - name: Build APK
+        env:
+          BUGGS_WEB_URL: ${{ inputs.web_url }}
+        run: gradle --no-daemon :app:assembleDebug -PbuggsWebUrl="$BUGGS_WEB_URL"
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BUGGS-Android-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
