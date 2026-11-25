@@ -22,6 +22,8 @@ permissions:
 
 jobs:
   build:
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.KEYSTORE_BASE64 != '' }}
     name: Build on-device GGUF APK
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -135,6 +137,38 @@ jobs:
           sed -i 's/plugins { id("com.android.library") }/plugins { id("com.android.library"); id("org.jetbrains.kotlin.android") }/' libs/llama.kt/llama-kt/build.gradle.kts
       - name: Build standalone APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Prepare release signing keystore
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$RUNNER_TEMP/buggs-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        if: env.HAS_SIGNING_KEY == 'true'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_PASSWORD"
+          gradle --no-daemon --stacktrace :app:assembleRelease
+
+      - name: Upload signed release APK
+        if: env.HAS_SIGNING_KEY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: BUGGS-Android-release-signed
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
