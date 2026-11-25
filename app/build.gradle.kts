@@ -26,5 +26,6 @@ android {
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     implementation(project(":llama-kt"))
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    // Keep coroutines aligned with Kotlin 2.0.21 used by the app and pinned llama.kt build.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }
