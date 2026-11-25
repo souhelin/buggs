@@ -10,6 +10,8 @@ on:
       - '.github/workflows/build-android-apk.yml'
       - 'README.md'
   push:
+    branches:
+      - main
     paths:
       - 'app/**'
       - '*.gradle.kts'
@@ -20,23 +22,30 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    env:
-      HAS_SIGNING_KEY: ${{ secrets.KEYSTORE_BASE64 != '' }}
     name: Build on-device GGUF APK
     runs-on: ubuntu-latest
+    permissions:
+      # Needed only to publish the APK as a GitHub Release on main.
+      contents: write
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.KEYSTORE_BASE64 != '' }}
     timeout-minutes: 90
     steps:
       - name: Checkout BUGGS
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
       - name: Set up Android SDK
@@ -160,19 +169,59 @@ jobs:
           test -n "$KEYSTORE_PASSWORD"
           gradle --no-daemon --stacktrace :app:assembleRelease
 
+      - name: Verify APK outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+          if [ "$HAS_SIGNING_KEY" = "true" ]; then
+            # An unsigned output here means the keystore was not applied.
+            test -s app/build/outputs/apk/release/app-release.apk
+            ls -lh app/build/outputs/apk/release/app-release.apk
+          fi
+
+      # Artifact uploads share the account's Actions storage quota. When that
+      # quota is exhausted the upload fails, but the APK build itself is fine,
+      # so do not fail the whole job because of it.
       - name: Upload signed release APK
         if: env.HAS_SIGNING_KEY == 'true'
-        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
         with:
           name: BUGGS-Android-release-signed
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
         with:
           name: BUGGS-Android-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
+
+      # GitHub Release assets do not count against the Actions artifact quota,
+      # so main builds are always downloadable from the Releases page.
+      - name: Publish APK to GitHub Release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: buggs-android-latest
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dist"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/dist/BUGGS-debug.apk"
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/dist/BUGGS-release-signed.apk"
+          fi
+          gh release delete "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "$RELEASE_TAG" "$RUNNER_TEMP"/dist/*.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "BUGGS Android (último build)" \
+            --notes "APK gerado automaticamente a partir do commit $GITHUB_SHA."

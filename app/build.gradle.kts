@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// GitHub Actions passes unset secrets as empty strings, so treat blank values as missing.
+fun envOrNull(name: String): String? = System.getenv(name)?.takeIf { it.isNotBlank() }
+
+val releaseKeystore: File? = envOrNull("KEYSTORE_PATH")?.let { file(it) }?.takeIf { it.isFile }
+
 android {
     namespace = "io.github.souhelin.buggsai"
     compileSdk = 35
@@ -23,22 +28,24 @@ android {
     kotlinOptions { jvmTarget = "21" }
 
     signingConfigs {
-        create("release") {
-            val keystorePath = System.getenv("KEYSTORE_PATH")
-            if (!keystorePath.isNullOrBlank()) {
-                storeFile = file(keystorePath)
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = envOrNull("KEYSTORE_PASSWORD")
+                keyAlias = envOrNull("KEY_ALIAS") ?: "app"
+                keyPassword = envOrNull("KEY_PASSWORD") ?: envOrNull("KEYSTORE_PASSWORD")
             }
-            storePassword = System.getenv("KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("KEY_ALIAS") ?: "app"
-            keyPassword = System.getenv("KEY_PASSWORD")
-                ?: System.getenv("KEYSTORE_PASSWORD")
         }
     }
 
     buildTypes {
         getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
+            // Only sign when a keystore is provided (CI secrets); otherwise an
+            // unsigned release APK is produced and the debug build is unaffected.
+            if (releaseKeystore != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 }
