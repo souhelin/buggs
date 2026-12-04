@@ -7,7 +7,7 @@
 <title>BUGGS</title>
 </head>
 <body>
-<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="tailwind.css">
 <style>
   /* ===== Minimalista — neutro, plano, sem MD3 / sem glass / sem roxo ===== */
   :root { color-scheme: light dark; }
@@ -605,6 +605,7 @@
   /* ===== Tela de conversa estilo print 2 (título + menu + aviso) ===== */
   #appRoot.dark .bubble-user { background: #2E2E2E !important; border-color: transparent !important; }
   .top-group { display: flex; align-items: center; gap: 2px; }
+  .top-spacer { width: 74px; flex-shrink: 0; }
   #convTitleBtn { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 4px; background: transparent; border: none; color: var(--text); cursor: pointer; padding: 8px 4px; border-radius: 10px; }
   #convTitleBtn:hover { background: var(--surface); }
   #convTitleText { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 44vw; }
@@ -636,9 +637,9 @@
   .file-row { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-top: 8px; font-size: 13px; }
   .file-row img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; flex-shrink: 0; }
 </style>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,0&display=swap" rel="stylesheet">
+<style>
+  @font-face { font-family: "Material Symbols Rounded"; src: url("fonts/material-symbols-rounded.woff2") format("woff2"); font-style: normal; font-weight: 100 700; }
+</style>
 
 <div id="appRoot" class="app-container dark">
   <div id="toastCtn"></div>
@@ -661,9 +662,7 @@
         <button id="topNewBtn" class="icon-btn" title="Nova conversa" aria-label="Nova conversa"><span class="material-symbols-rounded">edit_square</span></button>
       </div>
       <button id="convTitleBtn" title="Opções da conversa"><span id="convTitleText">Nova conversa</span><span class="material-symbols-rounded">expand_more</span></button>
-      <div class="top-group">
-        <button id="topShareBtn" class="icon-btn" title="Compartilhar conversa" aria-label="Compartilhar conversa"><span class="material-symbols-rounded">ios_share</span></button>
-      </div>
+      <div class="top-group top-spacer" aria-hidden="true"></div>
     </div>
     <div id="convMenuWrap">
       <div id="convMenu" style="display:none">
@@ -696,8 +695,6 @@
         <div class="floating-input-area flex items-end gap-1 p-2 relative">
           <button id="webToggleBtn" title="Atalhos de pesquisa" class="p-2 rounded-full transition-all hover:bg-white/10" style="line-height:1"><span class="material-symbols-rounded m3-ico-btn">add</span></button>
           <textarea id="msgInput" placeholder="Pergunte ao BUGGS" class="glass-input flex-1 bg-transparent outline-none resize-none disabled:opacity-50 py-3 px-1 rounded-2xl" rows="1"></textarea>
-          <button id="micBtn" class="mic-btn" title="Ditar por voz" aria-label="Ditar por voz"><span class="material-symbols-rounded">mic</span></button>
-          <button id="voiceBtn" class="voice-circle" title="Modo voz" aria-label="Modo voz"><span class="material-symbols-rounded">graphic_eq</span></button>
           <button id="sendBtn" class="send-minimal w-10 h-10 rounded-full flex items-center justify-center transition-all disabled:opacity-30" title="Enviar" hidden>
             <span class="material-symbols-rounded">arrow_upward</span>
           </button>
@@ -2115,6 +2112,8 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
       } catch(e) { return isDeep ? 25 : 10; }
     };
     try {
+      // A timed-out local inference stays queued and delays the real answer.
+      if (window.BuggsAndroidBridge) return heuristic();
       if (window.BuggsModels && !window.BuggsModels.canGenerate(modelId)) return heuristic();
       if (!window.BuggsModels || !window.BuggsModels.canGenerate(modelId)) return heuristic();
       const qshort = String(query || "").slice(0, 180).replace(/\s+/g, " ");
@@ -2294,7 +2293,7 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
     if (window.BuggsAndroidBridge) {
       const recent = historyLines.slice(-4).map(line => String(line).slice(-900)).join("\n\n");
       return "Você é BUGGS, uma assistente útil, honesta e amigável. Responda em português, a menos que o usuário peça outro idioma. Não invente fatos.\n" +
-        (webCtx ? "Fontes de pesquisa (podem estar incompletas):\n" + webCtx.slice(0, 1400) + "\n" : "") +
+        (webCtx ? "Pesquisa: use apenas os trechos relevantes abaixo, cite [n] e não invente fatos, datas ou fontes. Sem resultados, diga que não foi possível confirmar.\n" + webCtx.slice(0, 1400) + "\n" : "") +
         (blueskyCtx ? "Contexto de pesquisa: " + blueskyCtx.slice(0, 500) + "\n" : "") +
         "Conversa recente:\n" + recent + "\nResponda à última mensagem do usuário.";
     }
@@ -2501,7 +2500,7 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
             streamMsg.sources = Array.isArray(detail.sources) ? detail.sources : [];
             setStage(deep
               ? ("DuckDuckGo · " + streamMsg.sources.length + " fontes" + (streamMsg.pagesRead ? " · " + streamMsg.pagesRead + " páginas lidas" : ""))
-              : ("DuckDuckGo · " + streamMsg.sources.length + " fontes lidas"));
+              : ("DuckDuckGo · " + streamMsg.sources.length + " fontes encontradas"));
           } else if (webCtx) {
             streamMsg.web = true;
             // extrai links do texto p/ exibir como chips mesmo no caminho legado
@@ -2511,8 +2510,8 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
             } catch (e3) { streamMsg.sources = []; }
             setStage("busca na web aplicada (" + n + " fontes, IA decidiu)");
           }
-          else setStage("busca no DuckDuckGo sem retorno — respondendo com conhecimento");
-        } catch(e) { setStage("Organizando as informações..."); }
+          else { webCtx = "Nenhuma fonte relevante encontrada. Informe que não foi possível confirmar informações atuais."; setStage("busca sem retorno — sem confirmação atual"); }
+        } catch(e) { webCtx = "Pesquisa indisponível. Informe que não foi possível confirmar informações atuais."; setStage("Pesquisa indisponível"); }
         try { if (streamMd) streamMd._sources = streamMsg.sources; } catch(_e) {}
       }
       // 1b) Bluesky SOMENTE LEITURA (`bluesky_search`) se pedir: "bluesky: ...", "bsky: ...", ou mencionar bluesky/bsky.app
@@ -2892,9 +2891,9 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
             streamMsg.web = true; streamMsg.deep = !!deep;
             streamMsg.pagesRead = detail.pagesRead || 0;
             streamMsg.sources = Array.isArray(detail.sources) ? detail.sources : [];
-            setStage(deep ? ("DuckDuckGo · " + streamMsg.sources.length + " fontes" + (streamMsg.pagesRead ? " · " + streamMsg.pagesRead + " paginas lidas" : "")) : ("DuckDuckGo · " + streamMsg.sources.length + " fontes lidas"));
-          } else setStage("busca sem retorno — respondendo com conhecimento");
-        } catch(e) { setStage("Organizando as informações..."); }
+            setStage(deep ? ("DuckDuckGo · " + streamMsg.sources.length + " fontes" + (streamMsg.pagesRead ? " · " + streamMsg.pagesRead + " paginas lidas" : "")) : ("DuckDuckGo · " + streamMsg.sources.length + " fontes encontradas"));
+          } else { webCtx = "Nenhuma fonte relevante encontrada. Informe que não foi possível confirmar informações atuais."; setStage("busca sem retorno — sem confirmação atual"); }
+        } catch(e) { webCtx = "Pesquisa indisponível. Informe que não foi possível confirmar informações atuais."; setStage("Pesquisa indisponível"); }
         try { if (streamMd) streamMd._sources = streamMsg.sources; } catch(_e) {}
         try {
           if (shouldBluesky(raw)) {
@@ -3069,72 +3068,19 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
     msgInput.style.height = Math.min(msgInput.scrollHeight, 110) + "px";
     try { updateVoiceBtns(); } catch(_e) {}
   });
-  // ---- Estilo print: mostra mic+voz quando vazio, seta quando digitando ----
+  // Mostra a seta ao digitar ou durante a geração.
   function updateVoiceBtns() {
     try {
       const has = String(msgInput.value || "").trim().length > 0;
-      const mb = $("micBtn"), vb = $("voiceBtn");
-      if (mb) mb.hidden = has || processing;
-      if (vb) vb.hidden = has || processing;
       sendBtn.hidden = !has && !processing;
       if (processing) sendBtn.hidden = false;
     } catch(_e) {}
   }
   window.updateVoiceBtns = updateVoiceBtns;
-  let recog = null, recOn = false;
-  function stopDict() {
-    try { if (recog) recog.stop(); } catch(_e) {}
-    recOn = false;
-    try { const mb = $("micBtn"); if (mb) mb.classList.remove("rec"); } catch(_e) {}
-  }
-  function startDict(autoSend) {
-    try {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { toast("Voz não suportada neste navegador"); return; }
-      if (recOn) { stopDict(); return; }
-      recog = new SR();
-      recog.lang = "pt-BR";
-      recog.interimResults = true;
-      recog.maxAlternatives = 1;
-      let base = String(msgInput.value || "");
-      if (base && !/\s$/.test(base)) base += " ";
-      const mb = $("micBtn");
-      recOn = true;
-      if (mb) mb.classList.add("rec");
-      toast(autoSend ? "Ouvindo — modo voz" : "Ouvindo...");
-      recog.onresult = (ev) => {
-        try {
-          let fin = "", tmp = "";
-          for (let i = ev.resultIndex; i < ev.results.length; i++) {
-            const tr = ev.results[i][0].transcript;
-            if (ev.results[i].isFinal) fin += tr + " ";
-            else tmp += tr;
-          }
-          msgInput.value = (base + fin + tmp).slice(0, 2000);
-          msgInput.style.height = "auto";
-          msgInput.style.height = Math.min(msgInput.scrollHeight, 110) + "px";
-          updateVoiceBtns();
-        } catch(_e) {}
-      };
-      recog.onend = () => {
-        const was = recOn;
-        stopDict(); updateVoiceBtns();
-        if (was && autoSend) {
-          const t = String(msgInput.value || "").trim();
-          if (t) sendMsg();
-        }
-      };
-      recog.onerror = () => { stopDict(); updateVoiceBtns(); };
-      recog.start();
-    } catch(_e) { toast("Não deu para ouvir"); }
-  }
-  try { if ($("micBtn")) $("micBtn").onclick = () => startDict(false); } catch(_e) {}
-  try { if ($("voiceBtn")) $("voiceBtn").onclick = () => startDict(true); } catch(_e) {}
   try { if ($("topHistBtn")) $("topHistBtn").onclick = () => { try { if (historyDrawer.style.display !== "none") { historyDrawer.style.display = "none"; } else { openHistory(); } paintTabs(); } catch(_e) {} }; } catch(_e) {}
   try { if ($("topNewBtn")) $("topNewBtn").onclick = () => { try { newConv(); } catch(_e) {} }; } catch(_e) {}
   try { if ($("historyConfigBtn")) $("historyConfigBtn").onclick = () => { try { openConfig(); } catch(_e) {} }; } catch(_e) {}
   try { if ($("convTitleBtn")) $("convTitleBtn").onclick = (e) => { try { e.stopPropagation(); } catch(_e) {} toggleConvMenu(); }; } catch(_e) {}
-  try { if ($("topShareBtn")) $("topShareBtn").onclick = () => shareConv(); } catch(_e) {}
   try { document.querySelectorAll("#convMenu [data-conv]").forEach(b => { b.onclick = (e) => { try { e.stopPropagation(); } catch(_e) {} convAction(b.dataset.conv); }; }); } catch(_e) {}
   try { if ($("filesCloseBtn")) $("filesCloseBtn").onclick = () => { $("filesModal").style.display = "none"; }; } catch(_e) {}
   document.addEventListener("click", (e) => {

@@ -14,65 +14,78 @@ function superFetch(url){
   return fetch(u,{credentials:"omit",cache:"no-store",redirect:"follow"});
 }
 
+// Rank only results that match the topic. Freshness is useful for current
+// events, but a date or a trusted host must never rescue an unrelated result.
 function buggsRelevanceFilter(items, rawQ, normQ) {
-items = Array.isArray(items) ? items : [];
-if (!items.length) return [];
-let STOP = { que: 1, nao: 1, não: 1, dos: 1, das: 1, aos: 1, nas: 1, nos: 1, uma: 1, para: 1, com: 1, por: 1, sem: 1, sob: 1, se: 1, ao: 1, os: 1, as: 1, da: 1, do: 1, de: 1, em: 1, no: 1, na: 1, um: 1, e: 1, o: 1, a: 1, the: 1, of: 1, and: 1, or: 1, to: 1, in: 1, on: 1, for: 1, is: 1, are: 1, como: 1, qual: 1, quais: 1, quem: 1, quando: 1, quanto: 1, onde: 1, sobre: 1, entre: 1, isso: 1, esse: 1, essa: 1, este: 1, esta: 1, muito: 1, mais: 1, menos: 1 };
-let norm = (s) => String(s == null ? "" : s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-let toks = [...new Set(norm(String(rawQ || "") + " " + String(normQ || "")).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !STOP[w]))].slice(0, 12);
-let CLICKBAIT = /(clique aqui|click here|voce nao vai acreditar|você não vai acreditar|nao vai acreditar|top\s?\d|melhores?\s?\d|promocao|promoção|desconto|compre agora|oferta imperdivel|oferta imperdível|frete gratis|frete grátis|cupom|aposte|ganhe dinheiro|dinheiro facil|dinheiro fácil|emagreca|milagre|chocante|urgente|ultimas vagas|últimas vagas|inscreva-se|cadastre-se|sign up|subscribe|jogos gratis|download gratis)/i;
-let GENERIC_TITLE = /^(home|inicio|início|index|pagina inicial|página inicial|bem-vindo|bem vindo|login|entrar|sign in|cadastro|contato|contatos|sobre nós|sobre nos|just a moment|attention required|acesso negado|captcha|404|page not found|site em manuten)/i;
-let normLink = (u) => {
-  try {
-    let s = String(u || "").trim().replace(/#.*$/, "");
-    let url = new URL(s);
-    return url.hostname.toLowerCase().replace(/^www\./, "") + url.pathname.replace(/\/+$/, "") + (url.search || "");
-  } catch (e) { return String(u || "").toLowerCase().trim(); }
-};
-let out = [];
-let seenL = {}, seenT = {}, seenD = {};
-for (let it of items) {
-  if (!it || !it.link) continue;
-  let title = String(it.title || "").trim();
-  let desc = String(it.desc || "").trim();
-  if (CLICKBAIT.test(title) || CLICKBAIT.test(desc.slice(0, 200))) continue;
-  if (GENERIC_TITLE.test(title)) continue;
-  if ((title + " " + desc).trim().length < 40) continue;
-  if (title.length < 8 && desc.length < 100) continue;
-  let lk = normLink(it.link);
-  if (!lk || seenL[lk]) continue;
-  let hay = norm(title + " " + desc);
-  let thay = norm(title);
-  let nt = thay.replace(/[^a-z0-9]+/g, " ").trim();
-  if (nt.length > 25 && seenT[nt]) continue;
-  let dpref = norm(desc).slice(0, 80);
-  if (dpref.length > 40 && seenD[dpref]) continue;
-  let hits = 0, titleHits = 0, strongTitle = false;
-  for (let t of toks) {
-    if (hay.includes(t)) {
-      hits++;
-      if (thay.includes(t)) { titleHits++; if (t.length >= 6) strongTitle = true; }
+  const norm = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const stop = new Set(("que nao dos das aos nas nos uma para com por sem sob se ao os as da do de em no na um e o a " +
+    "the of and or to in on for is are como qual quais quem quando quanto onde sobre entre isso esse essa este esta " +
+    "mais menos busque pesquise procure pesquisa busca explique falar noticia noticias hoje ontem atual atualizada " +
+    "atualizado recente recentes ultimas ultimos agora latest news today current novo nova").split(" "));
+  let query = norm(normQ || rawQ).replace(/\b(?:site|filetype|ext|intitle|inurl|intext|before|after|lang):\S+/g, " ");
+  const words = [...new Set(query.split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !stop.has(w) && !/^20\d\d$/.test(w)))].slice(0, 12);
+  const recency = buggsRecencyWanted(rawQ, normQ) && !buggsHistoricalYear(rawQ);
+  const requestedYears = (String(rawQ || "").match(/\b(?:19|20)\d{2}\b/g) || []);
+  const now = Date.now();
+  const normalizedUrl = link => {
+    try {
+      const u = new URL(link);
+      if (!/^https?:$/.test(u.protocol) || u.username || u.password) return "";
+      u.hash = "";
+      for (const key of [...u.searchParams.keys()]) if (/^(utm_.+|fbclid|gclid|ref|source)$/i.test(key)) u.searchParams.delete(key);
+      return u.hostname.toLowerCase().replace(/^www\./, "") + u.pathname.replace(/\/+$/, "") + u.search;
+    } catch (_) { return ""; }
+  };
+  const ageDays = it => {
+    const txt = norm((it.title || "") + " " + (it.desc || ""));
+    const rel = txt.match(/\b(?:ha\s+)?(\d+)\s*(hora|horas|dia|dias|semana|semanas|mes|meses|hour|hours|day|days|week|weeks|month|months)(?:\s+ago)?\b/);
+    if (rel) return Number(rel[1]) * (/^hora|^hour/.test(rel[2]) ? 1/24 : /^semana|^week/.test(rel[2]) ? 7 : /^mes|^month/.test(rel[2]) ? 30 : 1);
+    let date = it.date || it.pubDate || "";
+    if (!date) {
+      const iso = txt.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+      const br = txt.match(/\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/);
+      if (iso) date = iso[1];
+      else if (br) date = br[3] + "-" + br[2].padStart(2, "0") + "-" + br[1].padStart(2, "0");
     }
+    const timestamp = typeof date === "number" ? date : Date.parse(date);
+    return Number.isFinite(timestamp) && timestamp <= now + 86400000 ? Math.max(0, (now - timestamp) / 86400000) : null;
+  };
+  const seen = new Set(), seenTitles = new Set(), out = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item || !item.link) continue;
+    const key = normalizedUrl(item.link), title = String(item.title || "").trim(), desc = String(item.desc || "").trim();
+    if (!key || seen.has(key) || /^(404|home|in[ií]cio|login|captcha|just a moment|access denied|acesso negado)\b/i.test(title)) continue;
+    const cleanTitle = norm(title).replace(/[^a-z0-9]+/g, " ").trim();
+    if (cleanTitle.length > 25 && seenTitles.has(cleanTitle)) continue;
+    const hay = norm(title + " " + desc), titleNorm = norm(title);
+    const hits = words.filter(w => hay.includes(w));
+    const titleHits = words.filter(w => titleNorm.includes(w)).length;
+    const required = words.length <= 1 ? words.length : Math.max(2, Math.ceil(words.length * 0.45));
+    if (hits.length < required) continue;
+    const age = ageDays(item);
+    let fresh = 0;
+    if (recency && age != null) fresh = age <= 2 ? 6 : age <= 7 ? 5 : age <= 31 ? 3 : age <= 365 ? 1 : age > 730 ? -5 : -1;
+    const yearMatch = requestedYears.some(y => hay.includes(y)) ? 3 : 0;
+    const score = (words.length ? (hits.length / words.length) * 10 + titleHits * 2 : 0) + fresh + yearMatch;
+    seen.add(key); if (cleanTitle.length > 25) seenTitles.add(cleanTitle);
+    out.push({ item: { title: title.slice(0, 140), link: item.link, desc: desc.slice(0, 300), date: item.date || item.pubDate || "" }, score, index: out.length });
   }
-  let cov = toks.length ? hits / toks.length : 0;
-  let ok = false;
-  if (!toks.length) ok = false;
-  else if (toks.length === 1) ok = hits >= 1;
-  else if (toks.length === 2) ok = hits >= 2 || (hits >= 1 && strongTitle && desc.length >= 60);
-  else if (toks.length <= 4) ok = (hits >= 2 && cov >= 0.4) || (strongTitle && cov >= 0.25 && desc.length >= 80);
-  else ok = hits >= 3 || (hits >= 2 && strongTitle);
-  if (!ok) continue;
-  let trust = 0;
-  try {
-    if (/(^|\.)(gov(\.br)?|edu(\.br)?|wikipedia\.org|bbc\.(com|co\.uk)|reuters\.com|apnews\.com|nature\.com|sciencedirect\.com|scielo(br|\.org)?|ibge\.gov\.br|gov\.br|uol\.com\.br|globo\.com|folha\.uol\.com\.br|estadao\.com\.br|dw\.com|nexojornal\.com\.br|fiocruz\.br|usp\.br|unicamp\.br|ufrj\.br|ipea\.gov\.br|bcb\.gov\.br)/i.test(new URL(it.link).hostname.toLowerCase())) trust = 2;
-  } catch (e2) {}
-  seenL[lk] = 1;
-  if (nt.length > 25) seenT[nt] = 1;
-  if (dpref.length > 40) seenD[dpref] = 1;
-  out.push({ title: title.slice(0, 140), link: it.link, desc: desc.slice(0, 300), _s: cov * 10 + titleHits * 3 + hits + trust });
+  out.sort((a, b) => b.score - a.score || a.index - b.index);
+  return out.map(x => x.item);
 }
-out.sort((a, b) => b._s - a._s);
-return out.map((x) => ({ title: x.title, link: x.link, desc: x.desc }));
+
+// An explicitly requested historical year must not be replaced by current news.
+function buggsHistoricalYear(query) {
+  const years = String(query || "").match(/\b(?:19|20)\d{2}\b/g) || [];
+  return years.some(y => Number(y) < new Date().getFullYear());
+}
+
+function buggsDdgDateRange(query) {
+  const q = String(query || "");
+  if (buggsHistoricalYear(q) || !buggsRecencyWanted(q, q)) return "";
+  if (/\b(hoje|ontem|agora|today|yesterday)\b/i.test(q)) return "d";
+  if (/\b(semana|week|not[ií]cias?|news)\b/i.test(q)) return "w";
+  return "m";
 }
 
 function buggsDecodeDdgHref(href) {
@@ -110,6 +123,46 @@ try {
   html = String(html || "");
   if (!html || html.length < 2000) return [];
   if (/anomaly-modal|challenge-form|captcha/i.test(html.slice(0, 5000))) return [];
+  // Associate each snippet with its own result instead of parallel arrays:
+  // skipped ads and missing snippets otherwise shift every following source.
+  if (typeof DOMParser !== "undefined") {
+    try {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const results = [];
+      for (const anchor of doc.querySelectorAll("a.result__a")) {
+        const container = anchor.closest(".result");
+        if (!container || /\bresult--ad\b/i.test(container.className)) continue;
+        const href = anchor.getAttribute("href") || "";
+        if (/ad_provider|\/y\.js/i.test(href)) continue;
+        const link = buggsDecodeDdgHref(href);
+        if (!/^https?:\/\//i.test(link)) continue;
+        const snippet = container.querySelector(".result__snippet");
+        const title = buggsCleanSnippet(anchor.textContent).slice(0, 140);
+        const desc = buggsCleanSnippet(snippet ? snippet.textContent : "").slice(0, 300);
+        if (title) results.push({ title, link, desc, date: buggsDateLabel(title, desc, link) });
+        if (results.length >= 30) break;
+      }
+      if (results.length) return results;
+      // DuckDuckGo Lite puts a result's snippet in a later table row.
+      for (const anchor of doc.querySelectorAll("a.result-link")) {
+        const href = anchor.getAttribute("href") || "";
+        if (/ad_provider|\/y\.js/i.test(href)) continue;
+        const link = buggsDecodeDdgHref(href);
+        if (!/^https?:\/\//i.test(link)) continue;
+        let row = anchor.closest("tr"), snippet = null;
+        for (let i = 0; row && i < 5; i++, row = row.nextElementSibling) {
+          if (i && row.querySelector("a.result-link")) break;
+          snippet = row.querySelector(".result-snippet");
+          if (snippet) break;
+        }
+        const title = buggsCleanSnippet(anchor.textContent).slice(0, 140);
+        const desc = buggsCleanSnippet(snippet ? snippet.textContent : "").slice(0, 300);
+        if (title) results.push({ title, link, desc, date: buggsDateLabel(title, desc, link) });
+        if (results.length >= 30) break;
+      }
+      if (results.length) return results;
+    } catch (_) { /* Fall back to the regex parser. */ }
+  }
   let links = [], snips = [];
   let isAdUrl = (u) => {
     try {
@@ -168,7 +221,10 @@ try {
       while ((m5 = reS3.exec(html)) !== null && snips.length < 30) snips.push(buggsCleanSnippet(m5[1]).slice(0, 300));
     }
   } catch (e) {}
-  return links.map((l, i) => ({ title: l.title, link: l.link, desc: (snips[i] || "").slice(0, 300) }));
+  return links.map((l, i) => {
+    let desc = (snips[i] || "").slice(0, 300);
+    return { title: l.title, link: l.link, desc, date: buggsDateLabel(l.title, desc, l.link) };
+  });
 } catch (e) { return []; }
 }
 
@@ -183,7 +239,7 @@ try {
 } catch (e) { return "br-pt"; }
 }
 
-async function buggsDdgHtmlSearch(term, maxResults, lang) {
+async function buggsDdgHtmlSearch(term, maxResults, lang, dateRange) {
 try {
   term = String(term || "").trim().slice(0, 200);
   if (!term) return [];
@@ -201,10 +257,15 @@ try {
       return t;
     } catch (e) { return ""; }
   };
-  let html = await fetchHtml("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(term) + "&kl=" + kl, 12000);
+  const range = /^(d|w|m|y)$/.test(dateRange || "") ? "&df=" + dateRange : "";
+  let html = await fetchHtml("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(term) + "&kl=" + kl + range, 12000);
   let items = buggsParseDdgHtml(html);
+  if (!items.length && range) {
+    html = await fetchHtml("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(term) + "&kl=" + kl, 12000);
+    items = buggsParseDdgHtml(html);
+  }
   if (!items.length) {
-    let lite = await fetchHtml("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(term) + "&kl=" + kl, 12000);
+    let lite = await fetchHtml("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(term) + "&kl=" + kl + range, 12000);
     items = buggsParseDdgHtml(lite);
   }
   return items.slice(0, maxResults);
@@ -443,10 +504,8 @@ try {
 }
 
 function buggsRecencyWanted(rawQ, semanticQ) {
-try {
-  let s = String((rawQ || "") + " " + (semanticQ || "")).toLowerCase();
-  return /(hoje|ontem|agora|atual|recente|ultimas|últimas|noticia|preco|preço|cotac|placar|resultado|clima|tempo agora|dolar|dólar|eleic|guerra|governo|presidente|minist|concurso|vestibular|enem|edital|auxilio|auxílio|beneficio|benefício|lancamento|lançamento|versao|versão|ferias|férias|calendario|calendário|prazo|inscricao|inscrição|202[4-9]|2030)/i.test(s);
-} catch (e) { return false; }
+  const text = String((rawQ || "") + " " + (semanticQ || "")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return /(hoje|ontem|agora|atual|recente|ultim[ao]s|noticia|preco|cotac|placar|resultado|clima|dolar|eleic|guerra|governo|presidente|concurso|vestibular|enem|edital|auxilio|beneficio|lancamento|versao|calendario|prazo|inscricao|\bnews\b|\btoday\b|\blatest\b|\bcurrent\b)/i.test(text);
 }
 
 function buggsFreshScore(title, desc, link) {
@@ -476,11 +535,12 @@ try {
   let m2 = txt.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/);
   if (m2) return m2[3] + "-" + String(m2[2]).padStart(2, "0") + "-" + String(m2[1]).padStart(2, "0");
   let m3 = txt.toLowerCase().match(/\b(\d{1,2})\s+de\s+(janeiro|fevereiro|marco|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+(20\d{2})\b/);
-  if (m3) return m3[1].padStart(2, "0") + "/" + m3[2].slice(0, 3) + "/" + m3[3];
+  if (m3) {
+    const months = {janeiro:1, fevereiro:2, marco:3, "março":3, abril:4, maio:5, junho:6, julho:7, agosto:8, setembro:9, outubro:10, novembro:11, dezembro:12};
+    return m3[3] + "-" + String(months[m3[2]]).padStart(2, "0") + "-" + m3[1].padStart(2, "0");
+  }
   let m4 = txt.toLowerCase().match(/\b(janeiro|fevereiro|marco|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\s+de\s+(20\d{2})\b/);
   if (m4) return m4[1].slice(0, 3) + "/" + m4[2];
-  let nowY = buggsNowYear();
-  if (String((title || "") + " " + (desc || "") + " " + (link || "")).indexOf(String(nowY)) >= 0) return String(nowY);
   return "";
 } catch (e) { return ""; }
 }
@@ -660,7 +720,8 @@ try {
         if (it.date) itT = typeof it.date === "number" ? it.date : Date.parse(String(it.date));
         else if (it.pubDate) itT = Date.parse(String(it.pubDate));
       } catch (e4) { itT = 0; }
-      if (itT && !isNaN(itT)) {
+      if (!itT || isNaN(itT)) ok = false;
+      else {
         if (afterT && itT < afterT) ok = false;
         if (beforeT && itT > beforeT) ok = false;
       }
@@ -789,7 +850,11 @@ try {
 let seenT = {};
 terms = terms.map((t) => String(t || "").trim().slice(0, 200)).filter((t) => t && !seenT[t] && (seenT[t] = 1)).slice(0, 5);
 let allR = [];
-try { allR = await Promise.all(terms.map((t) => ddgCall(t))); } catch (e) { allR = []; }
+try {
+  // Instant Answers is a static knowledge source, not a live news search.
+  // Avoid extra synchronous bridge calls for recent or operator searches.
+  if (!buggsRecencyWanted(rawQ, semanticQ) && !(ops && ops.hasOps)) allR = await Promise.all(terms.slice(0, 1).map((t) => ddgCall(t)));
+} catch (e) { allR = []; }
 let ddgLines = [], pool = [], seen = {};
 for (let r of allR) {
   if (!r) continue;
@@ -804,7 +869,7 @@ try { if (ops && ops.hasOps) pool = buggsOpsFilter(pool, ops); } catch (e) {}
 // HTML oficial do DuckDuckGo (mesmo buscador): roda quando o Instant vem vazio/fraco
 // OU sempre que há operadores manuais (o Instant ignora operadores).
 try {
-  let needHtml = (pool.length < 3) || (ops && ops.hasOps);
+  let needHtml = true; // Instant Answers is not a web/news index; always query HTML.
   if (needHtml) {
     let hterms = terms.slice(0, 3);
     if (ops && ops.hasOps) {
@@ -838,7 +903,7 @@ try {
       } catch (e) {}
       if (!hterms.length) hterms = terms.slice(0, 3);
     }
-    let hress = await Promise.all(hterms.slice(0, 6).map((t) => buggsDdgHtmlSearch(t, maxResults, ddgLang === "en-us" ? "en-US" : "pt-BR")));
+    let hress = await Promise.all(hterms.slice(0, 6).map((t) => buggsDdgHtmlSearch(t, maxResults, ddgLang === "en-us" ? "en-US" : "pt-BR", buggsDdgDateRange(rawQ))));
     for (let arr of hress) {
       for (let it of (arr || [])) {
         if (!it || !it.link || seen[it.link]) continue;
@@ -851,43 +916,10 @@ try {
     try { if (ops && ops.hasOps) pool = buggsOpsFilter(pool, ops); } catch (e) {}
   }
 } catch (e) {}
-let stop2 = { que: 1, nao: 1, não: 1, dos: 1, das: 1, aos: 1, nas: 1, nos: 1, uma: 1, para: 1, com: 1, por: 1, sem: 1, sob: 1, se: 1, ao: 1, os: 1, as: 1, da: 1, do: 1, de: 1, em: 1, no: 1, na: 1, um: 1, e: 1, o: 1, a: 1 };
-let toks2 = String(semanticQ + " " + semanticQ).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !stop2[w]);
-toks2 = [...new Set(toks2)].filter((w) => !/^(site|filetype|ext|intitle|inurl|intext|before|after|lang|idioma)$/.test(w)).slice(0, 12);
-let score2 = (it) => {
-  let hay = String(it.title + " " + it.desc).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  let s = 0;
-  for (let t of toks2) { if (hay.includes(t)) s += (t.length >= 6 ? 2 : 1); }
-  try { if (autoQuotedNorm && hay.includes(autoQuotedNorm)) s += 3; } catch (e) {}
-  return s;
-};
-let TRUST_HOST_F = /(^|\.)(gov(\.br)?|edu(\.br)?|wikipedia\.org|bbc\.(com|co\.uk)|reuters\.com|apnews\.com|nature\.com|sciencedirect\.com|scielo(br|\.org)?|ibge\.gov\.br|gov\.br|uol\.com\.br|globo\.com|folha\.uol\.com\.br|estadao\.com\.br|dw\.com|nexojornal\.com\.br|g1\.globo\.com|bbc\.com|super\.abril\.com\.br|fiocruz\.br|usp\.br|unicamp\.br|ufrj\.br|ipea\.gov\.br|bcb\.gov\.br)/i;
-let isTrustedF = (link) => {
-  try { return TRUST_HOST_F.test(new URL(link).hostname.toLowerCase()); } catch (e) { return false; }
-};
-if (toks2.length && pool.length) {
-  for (let it of pool) {
-    let rel = score2(it);
-    it._rel = rel;
-    it._trust = isTrustedF(it.link) ? 3 : 0;
-    let fresh = 0;
-    try { fresh = buggsFreshScore(it.title, it.desc, it.link); } catch (e) { fresh = 0; }
-    let wR = 1;
-    try { if (buggsRecencyWanted(rawQ, semanticQ)) wR = 2; } catch (e) {}
-    it._rel = rel;
-    it._trust = isTrustedF(it.link) ? 3 : 0;
-    it._fresh = fresh;
-    it._s = rel * 2 + it._trust + fresh * wR;
-  }
-  pool.sort((x, y) => (y._s - x._s));
-  let good = pool.filter((it) => it._rel > 0);
-  if (good.length >= 3) pool = good;
-  else if (!good.length) pool = [];
-  for (let it of pool) { delete it._s; delete it._rel; delete it._trust; delete it._fresh; }
-}
-let web = pool.slice(0, maxResults);
-// Relevância usa a query SEMÂNTICA (sem sintaxe de operadores) — operadores já foram aplicados via buggsOpsFilter.
-try { web = buggsRelevanceFilter(web, semanticQ, semanticQ).slice(0, maxResults); } catch (e) {}
+// Apply relevance and freshness before limiting the result count.
+let web = buggsRelevanceFilter(pool, rawQ, semanticQ).slice(0, maxResults);
+// Instant Answer summaries are not necessarily about this query or current.
+ddgLines = [];
 // Leitura direta das páginas encontradas (não é buscador — só aprofunda o que o DDG achou).
 let pageTexts = [];
 let fetchPageText = async (url, ms) => {
@@ -925,10 +957,6 @@ try {
 } catch (e) {}
 if (!ddgLines.length && !web.length) return { text: "", sources: [], query: rawQ };
 let sources = web.map((r) => ({ title: r.title, link: r.link, desc: r.desc }));
-for (let it of pool) {
-  if (sources.length >= 30) break;
-  if (!sources.some((s) => s.link === it.link)) sources.push({ title: it.title, link: it.link, desc: it.desc });
-}
 let out = [];
 if (ddgLines.length) {
   out.push("— Resumo DuckDuckGo —");
@@ -941,7 +969,7 @@ if (web.length) {
     if (r.desc) line += " — " + r.desc;
     try {
       let dl = buggsDateLabel(r.title, r.desc, r.link);
-      if (dl) line += " [data: " + dl + "]";
+      if (dl) line += " [data citada: " + dl + "]";
     } catch (e) {}
     line += " (" + r.link + ")";
     out.push(line.slice(0, 450));
@@ -997,7 +1025,7 @@ let ddgLangD = "pt-br";
 try { if (opsD && opsD.lang && String(opsD.lang).toLowerCase().indexOf("en") === 0) ddgLangD = "en-us"; } catch (e) {}
 // 10 agentes: 10 subconsultas diversas (só semântica limpa — DDG Instant não usa sintaxe site:/filetype:).
 let base = String(semanticQD || normQ || rawQ).trim() || rawQ;
-let subqs = [base, base + " o que é", base + " como funciona", base + " atualizado", base + " guia completo", base + " detalhes", base + " exemplos", base + " Brasil", base + " notícias", base + " 2026"];try {
+let subqs = [base, base + " o que é", base + " como funciona", base + " atualizado", base + " guia completo", base + " detalhes", base + " exemplos", base + " Brasil", base + " notícias", base + " " + buggsNowYear()];try {
   if (autoOpsD) {
     if (autoOpsD.quoted) subqs[7] = autoOpsD.quoted;
     if (autoOpsD.noiseQ) subqs[9] = autoOpsD.noiseQ;
@@ -1060,7 +1088,9 @@ let ddgAgent = async (term) => {
   } catch (e) { return { lines: [], items: [] }; }
 };
 let agentResults = [];
-try { agentResults = await Promise.all(subqs.map((sq) => ddgAgent(sq))); } catch (e) { agentResults = []; }
+try {
+  if (!buggsRecencyWanted(rawQ, semanticQD) && !(opsD && opsD.hasOps)) agentResults = await Promise.all(subqs.slice(0, 2).map((sq) => ddgAgent(sq)));
+} catch (e) { agentResults = []; }
 let ddgDeepLines = [], poolD = [], seenD = {}, seenTD = {};
 let normLinkD = (u) => {
   try {
@@ -1090,7 +1120,7 @@ try { if (opsD && opsD.hasOps) poolD = buggsOpsFilter(poolD, opsD); } catch (e) 
 // HTML oficial do DuckDuckGo (mesmo buscador): quando o Instant vem vazio/fraco
 // OU sempre que há operadores manuais (o Instant ignora operadores).
 try {
-  let needHtmlD = (poolD.length < 5) || (opsD && opsD.hasOps);
+  let needHtmlD = true;
   if (needHtmlD) {
     let hsubs = subqs.slice(0, 10);
     try {
@@ -1126,7 +1156,7 @@ try {
         } else if (eq) hsubs = [eq, semanticQD, base].filter((t) => t);
       }
     } catch (e) {}
-    let hress = await Promise.all(hsubs.slice(0, 10).map((t) => buggsDdgHtmlSearch(t, 6, ddgLangD === "en-us" ? "en-US" : "pt-BR")));
+    let hress = await Promise.all(hsubs.slice(0, 5).map((t) => buggsDdgHtmlSearch(t, 10, ddgLangD === "en-us" ? "en-US" : "pt-BR", buggsDdgDateRange(rawQ))));
     for (let arr of hress) {
       for (let it of (arr || [])) {
         if (!it || !it.link) continue;
@@ -1145,41 +1175,8 @@ try {
     try { if (opsD && opsD.hasOps) poolD = buggsOpsFilter(poolD, opsD); } catch (e) {}
   }
 } catch (e) {}
-let stopD = { que: 1, nao: 1, não: 1, dos: 1, das: 1, aos: 1, nas: 1, nos: 1, uma: 1, para: 1, com: 1, por: 1, sem: 1, sob: 1, se: 1, ao: 1, os: 1, as: 1, da: 1, do: 1, de: 1, em: 1, no: 1, na: 1, um: 1, e: 1, o: 1, a: 1 };
-let toksD = String(semanticQD + " " + semanticQD).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !stopD[w]);
-toksD = [...new Set(toksD)].filter((w) => !/^(site|filetype|ext|intitle|inurl|intext|before|after|lang|idioma)$/.test(w)).slice(0, 14);
-let scoreD = (it) => {
-  let hay = String(it.title + " " + it.desc).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  let s = 0;
-  for (let t of toksD) { if (hay.includes(t)) s += (t.length >= 6 ? 2 : 1); }
-  try { if (autoQuotedNormD && hay.includes(autoQuotedNormD)) s += 3; } catch (e) {}
-  return s;
-};
-let TRUST_HOST_D = /(^|\.)(gov(\.br)?|edu(\.br)?|wikipedia\.org|bbc\.(com|co\.uk)|reuters\.com|apnews\.com|nature\.com|sciencedirect\.com|scielo(br|\.org)?|ibge\.gov\.br|gov\.br|uol\.com\.br|globo\.com|folha\.uol\.com\.br|estadao\.com\.br|dw\.com|nexojornal\.com\.br|g1\.globo\.com|bbc\.com|super\.abril\.com\.br|fiocruz\.br|usp\.br|unicamp\.br|ufrj\.br|ipea\.gov\.br|bcb\.gov\.br)/i;
-let isTrustedD = (link) => {
-  try { return TRUST_HOST_D.test(new URL(link).hostname.toLowerCase()); } catch (e) { return false; }
-};
-if (toksD.length && poolD.length) {
-  for (let it of poolD) {
-    let rel = scoreD(it);
-    it._rel = rel;
-    it._trust = isTrustedD(it.link) ? 3 : 0;
-    let freshD = 0;
-    try { freshD = buggsFreshScore(it.title, it.desc, it.link); } catch (e) { freshD = 0; }
-    let wRD = 1;
-    try { if (buggsRecencyWanted(rawQ, semanticQD)) wRD = 2; } catch (e) {}
-    it._fresh = freshD;
-    it._s = rel * 2 + it._trust + freshD * wRD;
-  }
-  poolD.sort((x, y) => (y._s - x._s));
-  let goodD = poolD.filter((it) => it._rel > 0);
-  if (goodD.length >= 3) poolD = goodD;
-  else if (!goodD.length) poolD = [];
-  for (let it of poolD) { delete it._s; delete it._rel; delete it._trust; delete it._fresh; }
-}
-let webD = poolD.slice(0, maxResults);
-// Relevância usa a query SEMÂNTICA (sem sintaxe de operadores) — operadores já foram aplicados via buggsOpsFilter.
-try { webD = buggsRelevanceFilter(webD, semanticQD, semanticQD).slice(0, maxResults); } catch (e) {}
+let webD = buggsRelevanceFilter(poolD, rawQ, semanticQD).slice(0, maxResults);
+ddgDeepLines = [];
 let fetchPageText2 = async (url, ms) => {
   try {
     let p = superFetch(url);
@@ -1221,8 +1218,6 @@ if (ddgDeepLines.length) {
   outD.push("— Resumo DuckDuckGo —");
   for (let l of ddgDeepLines.slice(0, 8)) outD.push(l);
 }
-outD.push("— Subconsultas dos 10 agentes (todas via DuckDuckGo) —");
-subqs.forEach((s, i) => outD.push("A" + (i + 1) + ": " + s));
 if (webD.length) {
   outD.push("— Fontes DuckDuckGo (" + webD.length + ") — use os números [1]–[" + webD.length + "] ao citar —");
   webD.forEach((r, i) => {
@@ -1230,7 +1225,7 @@ if (webD.length) {
     if (r.desc) line += " — " + r.desc;
     try {
       let dlD = buggsDateLabel(r.title, r.desc, r.link);
-      if (dlD) line += " [data: " + dlD + "]";
+      if (dlD) line += " [data citada: " + dlD + "]";
     } catch (e) {}
     line += " (" + r.link + ")";
     outD.push(line.slice(0, 450));
@@ -1525,6 +1520,8 @@ window.root = Object.assign(window.root||{}, {
   buggsDdgKl,
 
   buggsDdgHtmlSearch,
+
+  buggsDdgDateRange,
 
   buggsParseOps,
 

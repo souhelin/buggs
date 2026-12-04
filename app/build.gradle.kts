@@ -1,7 +1,6 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // GitHub Actions passes unset secrets as empty strings, so treat blank values as missing.
@@ -16,12 +15,12 @@ android {
         applicationId = "io.github.souhelin.buggsai"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "3.0.0-ondevice"
+        versionCode = 4
+        versionName = "3.1.0-ondevice"
         ndk { abiFilters += "arm64-v8a" }
     }
     ndkVersion = "27.2.12479018"
-    buildFeatures { buildConfig = false; compose = true }
+    buildFeatures { buildConfig = false }
     // The AndroidX LiveData lint detector crashes with AGP 8.7 Kotlin analysis.
     // Neither module uses LiveData; all other lint checks remain enabled.
     lint { disable += "NullSafeMutableLiveData" }
@@ -56,10 +55,7 @@ android {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
-    implementation("androidx.activity:activity-compose:1.10.1")
-    implementation(platform("androidx.compose:compose-bom:2025.08.00"))
-    implementation("androidx.compose.material3:material3:1.5.0-alpha04")
-    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.core:core-ktx:1.13.1")
     implementation(project(":llama-kt"))
     // Keep coroutines aligned with Kotlin 2.0.21 used by the app and pinned llama.kt build.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

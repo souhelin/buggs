@@ -12,6 +12,10 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
 import com.tensai.llamakt.ChatMessage
 import com.tensai.llamakt.LlamaEngine
@@ -208,7 +212,23 @@ class MainActivity : Activity() {
             webChromeClient = WebChromeClient()
             loadUrl("https://appassets.androidplatform.net/assets/index.html")
         }
-        setContentView(webView)
+        // Android 15 enforces edge-to-edge at targetSdk 35. Keep the web UI
+        // inside system bars, display cutouts and the on-screen keyboard.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val root = FrameLayout(this).apply {
+            addView(webView, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val safe = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            insets
+        }
+        setContentView(root)
+        ViewCompat.requestApplyInsets(root)
     }
 
     fun launchModelPicker() {

@@ -5,7 +5,7 @@ O BUGGS executa modelos GGUF localmente no Android usando llama.cpp via JNI. Nã
 ## Como usar
 
 1. Instale o APK gerado pelo GitHub Actions.
-2. Abra **Configurações** (ícone de engrenagem) → **Modelo GGUF**.
+2. Abra o menu de conversas → **Configurações** → **Modelo GGUF**.
 3. Toque em **Escolher arquivo .gguf** e selecione o modelo no armazenamento do Android.
 4. O app copia o arquivo para sua pasta privada e mantém a cópia para os próximos usos.
 5. Toque em **Carregar modelo no aparelho**. Depois de carregar, converse normalmente.
@@ -18,14 +18,13 @@ O modelo não é incluído no APK. O usuário escolhe o arquivo GGUF que já pos
 - Aparelho Android ARM64 (arm64-v8a).
 - O motor desta versão usa CPU; aceleração Vulkan/OpenCL não está ativada na configuração atual.
 - A RAM e o espaço livre limitam o tamanho do modelo. Em aparelhos com pouca memória, comece com GGUF pequeno (por exemplo, 0.5B–1.5B, quantização Q4). Modelos grandes podem falhar ao carregar ou deixar o aparelho sem memória.
-- O contexto inicial é de 2048 tokens, compartilhados entre mensagens e resposta. A conversa nativa usa até 512 tokens na resposta e descarta turnos antigos quando necessário; uma mensagem individual grande demais é rejeitada com aviso. Na interface anterior, o limite da resposta é configurável e reduzido quando necessário para caber no contexto.
+- O contexto inicial é de 2048 tokens, compartilhados entre mensagens e resposta. O limite da resposta é configurável e reduzido quando necessário para caber no contexto.
 - Entrada de imagens não está implementada no motor local desta versão.
-- A pesquisa DuckDuckGo continua disponível na interface anterior e usa internet; a inferência GGUF em si funciona offline depois que o modelo está carregado.
-- O chat nativo salva apenas a conversa atual; iniciar outra apaga essa conversa. As conversas da interface anterior continuam separadas, sem migração automática. Pesquisa, anexos e os demais recursos antigos ainda estão nessa interface, acessível pelo menu **Recursos da interface anterior**.
+- A pesquisa DuckDuckGo usa internet; a inferência GGUF funciona offline depois que o modelo está carregado. Os resultados são trechos do buscador, não uma garantia de atualidade ou de leitura integral das páginas. Quando não houver fontes relevantes, o app avisa.
 
 ## Tema
 
-O chat nativo acompanha o tema claro/escuro do Android. Na interface anterior também é possível escolher Claro ou Escuro manualmente.
+O tema **Auto** acompanha o Android. Também é possível escolher Claro ou Escuro manualmente.
 
 ## Build no GitHub Actions
 
@@ -51,8 +50,12 @@ O keystore é decodificado apenas no diretório temporário do runner e nunca é
 
 ## Tecnologia
 
-- Chat e seleção de modelo nativos em Jetpack Compose, com Material 3 Expressive experimental, tipografia padrão Roboto e símbolos Material arredondados. As cores neutras preservam a identidade visual do BUGGS.
-- Interface anterior local em WebView para os recursos ainda não migrados; seu histórico permanece separado do chat nativo.
+- Interface original empacotada em Android WebView; estilos e símbolos são locais para manter o visual mesmo offline.
+- As conversas da interface original continuam disponíveis no histórico. O chat nativo experimental foi removido a pedido; seu histórico separado não é importado automaticamente.
 - Inferência nativa GGUF com llama.cpp/llama.kt (JNI).
 - Seleção de arquivos por Android Storage Access Framework.
 - Pesquisa DuckDuckGo por ponte Android restrita aos domínios oficiais.
+
+### Recursos visuais locais
+
+A folha de utilitários `tailwind.css` foi gerada com Tailwind CSS 3.4.17 (licença MIT), usando `npx tailwindcss@3.4.17 -i <arquivo com as diretivas tailwind> -o app/src/main/assets/tailwind.css --minify --content './app/src/main/assets/index.html,./app/src/main/assets/src/*.js'`. Os Material Symbols Rounded são do projeto Google Material Design Icons (Apache 2.0).
