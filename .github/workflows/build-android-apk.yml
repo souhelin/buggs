@@ -143,7 +143,22 @@ jobs:
           print("Backend OpenCL removido; CPU e Vulkan preservados.")
           PY
 
-          sed -i 's/plugins { id("com.android.library") }/plugins { id("com.android.library"); id("org.jetbrains.kotlin.android") }/' libs/llama.kt/llama-kt/build.gradle.kts
+          # Keep javac and Kotlin targets aligned: upstream sets a Kotlin 21
+          # toolchain but Android's Java target otherwise defaults to 1.8.
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle = Path("libs/llama.kt/llama-kt/build.gradle.kts")
+          source = gradle.read_text()
+          marker = '    compileSdk = 35\n'
+          if source.count(marker) != 1:
+              raise SystemExit("Não foi possível configurar o alvo Java de llama.kt")
+          source = source.replace(marker, marker + '''    compileOptions {
+              sourceCompatibility = JavaVersion.VERSION_21
+              targetCompatibility = JavaVersion.VERSION_21
+          }
+          ''')
+          gradle.write_text(source)
+          PY
       - name: Build standalone APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
       - name: Prepare release signing keystore
@@ -175,10 +190,14 @@ jobs:
           set -euo pipefail
           test -s app/build/outputs/apk/debug/app-debug.apk
           ls -lh app/build/outputs/apk/debug/app-debug.apk
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
           if [ "$HAS_SIGNING_KEY" = "true" ]; then
             # An unsigned output here means the keystore was not applied.
             test -s app/build/outputs/apk/release/app-release.apk
             ls -lh app/build/outputs/apk/release/app-release.apk
+            "$APKSIGNER" verify --verbose app/build/outputs/apk/release/app-release.apk
           fi
 
       # Artifact uploads share the account's Actions storage quota. When that
