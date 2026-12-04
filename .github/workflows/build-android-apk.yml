@@ -163,7 +163,10 @@ jobs:
           PY
       - name: Check Kotlin compilation
         run: gradle --no-daemon --stacktrace :app:compileDebugKotlin
-      - name: Build standalone APK
+      # Native debug and release builds each require substantial disk space.
+      # When signing is configured, build release only; otherwise build debug.
+      - name: Build standalone debug APK
+        if: env.HAS_SIGNING_KEY != 'true'
         run: gradle --no-daemon --stacktrace :app:assembleDebug
       - name: Prepare release signing keystore
         if: env.HAS_SIGNING_KEY == 'true'
@@ -186,22 +189,31 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$KEYSTORE_PASSWORD"
-          gradle --no-daemon --stacktrace :app:assembleRelease
+          if ! gradle --no-daemon --stacktrace :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/release-build.log"; then
+            # Expose a compact diagnostic in the check run even if logs expire.
+            details="$(grep -iE 'error:|failed|exception|no space|out of memory|what went wrong' "$RUNNER_TEMP/release-build.log" | tail -20 || true)"
+            details="${details//'%'/'%25'}"
+            details="${details//$'\n'/'%0A'}"
+            echo "::error::Release build failed: $details"
+            df -h
+            exit 1
+          fi
 
       - name: Verify APK outputs
         shell: bash
         run: |
           set -euo pipefail
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           test -x "$APKSIGNER"
-          "$APKSIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
           if [ "$HAS_SIGNING_KEY" = "true" ]; then
             # An unsigned output here means the keystore was not applied.
             test -s app/build/outputs/apk/release/app-release.apk
             ls -lh app/build/outputs/apk/release/app-release.apk
             "$APKSIGNER" verify --verbose app/build/outputs/apk/release/app-release.apk
+          else
+            test -s app/build/outputs/apk/debug/app-debug.apk
+            ls -lh app/build/outputs/apk/debug/app-debug.apk
+            "$APKSIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
           fi
 
       # Artifact uploads share the account's Actions storage quota. When that
@@ -218,6 +230,7 @@ jobs:
           retention-days: 7
 
       - name: Upload APK
+        if: env.HAS_SIGNING_KEY != 'true'
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
@@ -237,7 +250,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/dist"
-          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/dist/BUGGS-debug.apk"
+          if [ -f app/build/outputs/apk/debug/app-debug.apk ]; then
+            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/dist/BUGGS-debug.apk"
+          fi
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
             cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/dist/BUGGS-release-signed.apk"
           fi

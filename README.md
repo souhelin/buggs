@@ -33,14 +33,14 @@ O chat nativo acompanha o tema claro/escuro do Android. Na interface anterior ta
 2. Execute **Build BUGGS Android APK** (ou aguarde uma execução após mudanças no app).
 3. Baixe o APK:
    - **Releases → BUGGS Android (último build)** (tag `buggs-android-latest`): publicado a cada build da branch `main` ou execução manual nela. Não consome a cota de armazenamento de artefatos do Actions.
-   - Ou o artefato **BUGGS-Android-debug** da execução (retido por 7 dias). Se a cota de artefatos da conta estiver esgotada, o upload é ignorado sem falhar o build.
-4. Instale `BUGGS-debug.apk` (ou `app-debug.apk`, extraído do ZIP do artefato).
+   - Ou o artefato da execução (retido por 7 dias): **BUGGS-Android-release-signed** quando a chave de release está configurada, ou **BUGGS-Android-debug** caso contrário. Se a cota de artefatos da conta estiver esgotada, o upload é ignorado sem falhar o build.
+4. Extraia e instale o APK do ZIP correspondente.
 
 O workflow baixa uma versão fixa da biblioteca llama.kt, inicializa as dependências nativas llama.cpp e compila o APK com Android NDK.
 
 ### APK release assinado
 
-Quando os secrets abaixo estão configurados no repositório, o workflow também gera `BUGGS-release-signed.apk`:
+Quando os secrets abaixo estão configurados no repositório, o workflow gera o APK release assinado em vez do APK de depuração (evitando compilar duas vezes o motor nativo):
 
 - `KEYSTORE_BASE64`: conteúdo do arquivo `.jks` em Base64.
 - `KEYSTORE_PASSWORD`: senha do keystore.
