@@ -2289,6 +2289,15 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
       "Sempre que a resposta contiver código (qualquer linguagem: HTML, CSS, JS, Python, etc.), entregue em fence com linguagem + nome do arquivo: ```html:index.html , ```css:style.css , ```js:script.js , ```python:main.py , etc. Código vai em fence NORMAL (nunca em ```genui). Um bloco por arquivo, completo e funcional, sem '...' nem placeholder. Depois do código, explique em poucas linhas como funciona + como rodar. Se o usuário colar código com erro, mostre o que estava errado e o bloco corrigido completo. O app cria sozinho Copiar/Baixar/Preview/IDE.\n";
   }
   function buildInstruction(historyLines, webCtx, blueskyCtx, isCode) {
+    // Small local models have a finite context. Keep the user's recent messages
+    // and a concise identity instead of the multi-thousand-token web prompt.
+    if (window.BuggsAndroidBridge) {
+      const recent = historyLines.slice(-4).map(line => String(line).slice(-900)).join("\n\n");
+      return "Você é BUGGS, uma assistente útil, honesta e amigável. Responda em português, a menos que o usuário peça outro idioma. Não invente fatos.\n" +
+        (webCtx ? "Fontes de pesquisa (podem estar incompletas):\n" + webCtx.slice(0, 1400) + "\n" : "") +
+        (blueskyCtx ? "Contexto de pesquisa: " + blueskyCtx.slice(0, 500) + "\n" : "") +
+        "Conversa recente:\n" + recent + "\nResponda à última mensagem do usuário.";
+    }
     const persona = personaText();
     const perfil = [];
     if (profile.name) perfil.push("O usuário se chama " + profile.name + ".");
@@ -2817,7 +2826,10 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
     const selIds = selected.map((s) => s.id);
     const needResearch = selIds.indexOf("research") >= 0;
     const needVision = selIds.indexOf("vision") >= 0;
-    const cognitive = selected.filter((s) => ["reasoning", "coding", "writing", "creativity", "data"].indexOf(s.id) >= 0);
+    // Timed-out specialist calls cannot be removed from the single native
+    // inference queue and used to block the actual answer for minutes.
+    // Keep local planning, research and security, but generate one answer.
+    const cognitive = window.BuggsAndroidBridge ? [] : selected.filter((s) => ["reasoning", "coding", "writing", "creativity", "data"].indexOf(s.id) >= 0);
     setStage("Analisando sua solicitação...");
     c.messages.push({ role: "loading", content: "Analisando sua solicitação..." });
     processing = true; sendBtn.style.opacity = "1"; sendBtn.innerHTML = '<span class="material-symbols-rounded">stop</span>'; sendBtn.title = "Parar";
@@ -3048,7 +3060,7 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
   // ---- wiring ----
   chatScroll.addEventListener("scroll", () => { stickBottom = isNearBottom(90); toggleScrollBtn(); }, { passive: true });
   if (scrollDownBtn) scrollDownBtn.onclick = () => pinBottom(15);
-  sendBtn.onclick = () => { if (processing && currentStop && currentStop.stop) currentStop.stop(); else sendMsg(); };
+  sendBtn.onclick = () => { if (processing) { if (window.BuggsAndroidBridge) window.BuggsAndroidBridge.cancelGeneration(); else if (currentStop && currentStop.stop) currentStop.stop(); } else sendMsg(); };
   msgInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMsg(); }
   });
@@ -3763,8 +3775,6 @@ Sua marca registrada é a combinação de inteligência, clareza, paciência, es
 })();
 </script>
 
-
-================================================================================
 
 </body>
 </html>

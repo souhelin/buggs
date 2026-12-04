@@ -159,6 +159,8 @@ jobs:
           ''')
           gradle.write_text(source)
           PY
+      - name: Check Kotlin compilation
+        run: gradle --no-daemon --stacktrace :app:compileDebugKotlin
       - name: Build standalone APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
       - name: Prepare release signing keystore

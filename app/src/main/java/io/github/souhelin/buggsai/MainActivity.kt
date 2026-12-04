@@ -16,9 +16,7 @@ import androidx.webkit.WebViewAssetLoader
 import com.tensai.llamakt.ChatMessage
 import com.tensai.llamakt.LlamaEngine
 import com.tensai.llamakt.SamplingParams
-import com.tensai.llamakt.chat
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.runBlocking
+import com.tensai.llamakt.TokenCallback
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -129,26 +127,25 @@ class BuggsAndroidBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun generate(requestId: String, prompt: String, temperature: Double, maxTokens: Int) {
-        val active = engine
-        if (active == null) {
-            js("window.BuggsNative && window.BuggsNative.onGenerationError(${jsString(requestId)},'Nenhum modelo GGUF carregado.')")
-            return
-        }
         executor.execute {
             try {
-                runBlocking {
-                    active.chat(
-                        listOf(ChatMessage("user", prompt)),
-                        SamplingParams(
-                            nPredict = maxTokens.coerceIn(32, 2048),
-                            temperature = temperature.toFloat().coerceIn(0f, 2f)
-                        )
-                    ).collect { token ->
-                        js("window.BuggsNative && window.BuggsNative.onToken(${jsString(requestId)},${jsString(token)})")
-                    }
-                }
+                // Resolve the engine on the worker, after earlier model changes.
+                val active = engine ?: throw IllegalStateException("Nenhum modelo GGUF carregado.")
+                val formatted = active.formatChat(listOf(ChatMessage("user", prompt)), enableThinking = false)
+                val tokens = active.tokenize(formatted).size
+                val available = 2048 - tokens - 32
+                if (available < 64) throw IllegalArgumentException("A conversa excede o contexto do modelo. Envie uma mensagem menor ou inicie uma nova conversa.")
+                var emitted = false
+                val count = active.completion(formatted, SamplingParams(
+                    nPredict = maxTokens.coerceIn(32, 2048).coerceAtMost(available),
+                    temperature = temperature.toFloat().coerceIn(0f, 2f)
+                ), TokenCallback { token ->
+                    emitted = emitted || token.isNotEmpty()
+                    js("window.BuggsNative && window.BuggsNative.onToken(${jsString(requestId)},${jsString(token)})")
+                })
+                if (count < 0 || (!emitted && count == 0)) throw IllegalStateException("O modelo não conseguiu gerar uma resposta. Tente uma mensagem menor ou outro GGUF.")
                 js("window.BuggsNative && window.BuggsNative.onGenerationComplete(${jsString(requestId)})")
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 js("window.BuggsNative && window.BuggsNative.onGenerationError(${jsString(requestId)},${jsString(e.message ?: "Erro na inferência GGUF")})")
             }
         }
