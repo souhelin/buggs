@@ -158,11 +158,16 @@ jobs:
               sourceCompatibility = JavaVersion.VERSION_21
               targetCompatibility = JavaVersion.VERSION_21
           }
+          // Same targeted lint workaround as the app module.
+          lint { disable += "NullSafeMutableLiveData" }
           ''')
           gradle.write_text(source)
           PY
       - name: Check Kotlin compilation
         run: gradle --no-daemon --stacktrace :app:compileDebugKotlin
+      - name: Check release lint analysis
+        if: env.HAS_SIGNING_KEY == 'true'
+        run: gradle --no-daemon --stacktrace :app:lintVitalAnalyzeRelease
       # Native debug and release builds each require substantial disk space.
       # When signing is configured, build release only; otherwise build debug.
       - name: Build standalone debug APK

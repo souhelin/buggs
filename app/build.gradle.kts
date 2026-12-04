@@ -22,6 +22,9 @@ android {
     }
     ndkVersion = "27.2.12479018"
     buildFeatures { buildConfig = false; compose = true }
+    // The AndroidX LiveData lint detector crashes with AGP 8.7 Kotlin analysis.
+    // Neither module uses LiveData; all other lint checks remain enabled.
+    lint { disable += "NullSafeMutableLiveData" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
