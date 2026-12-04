@@ -61,6 +61,14 @@ class NativeChatActivity : ComponentActivity() {
         setContent { BuggsTheme { ChatScreen() } }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!loaded && !busy) {
+            modelName = modelPrefs.getString("gguf_model_name", "") ?: ""
+            status = if (modelName.isEmpty()) "Escolha um modelo GGUF para começar" else "Modelo selecionado: $modelName"
+        }
+    }
+
     private fun ui(action: () -> Unit) { runOnUiThread { if (alive) action() } }
 
     private fun importModel(uri: Uri) {

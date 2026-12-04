@@ -26,6 +26,7 @@ import java.util.concurrent.Executors
 
 class BuggsAndroidBridge(private val activity: MainActivity) {
     private val executor = Executors.newSingleThreadExecutor()
+    private val engineLock = Any()
     @Volatile private var engine: LlamaEngine? = null
     @Volatile private var loadedModelPath: String? = null
 
@@ -108,14 +109,11 @@ class BuggsAndroidBridge(private val activity: MainActivity) {
         }
         executor.execute {
             try {
-                engine?.free()
-                engine = null
-                loadedModelPath = null
+                synchronized(engineLock) { engine?.free(); engine = null; loadedModelPath = null }
                 js("window.BuggsNative && window.BuggsNative.onModelProgress('Preparando o modelo…')")
                 val loaded = LlamaEngine()
                 loaded.load(path = path, nGpuLayers = 0, nCtx = 2048, nThreads = 0)
-                engine = loaded
-                loadedModelPath = path
+                synchronized(engineLock) { engine = loaded; loadedModelPath = path }
                 js("window.BuggsNative && window.BuggsNative.onModelLoaded(${jsString(name)})")
             } catch (e: Throwable) {
                 engine = null
@@ -153,7 +151,7 @@ class BuggsAndroidBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun cancelGeneration() {
-        engine?.interrupt()
+        synchronized(engineLock) { engine?.interrupt() }
     }
 
     fun onModelCopied(name: String, path: String, size: Long) {
@@ -161,12 +159,12 @@ class BuggsAndroidBridge(private val activity: MainActivity) {
             .putString("gguf_model_path", path)
             .putString("gguf_model_name", name)
             .apply()
-        executor.execute { engine?.free(); engine = null; loadedModelPath = null }
+        executor.execute { synchronized(engineLock) { engine?.free(); engine = null; loadedModelPath = null } }
         js("window.BuggsNative && window.BuggsNative.onModelSelected(${jsString(name)},$size)")
     }
 
     fun shutdown() {
-        executor.execute { engine?.free(); engine = null; loadedModelPath = null }
+        executor.execute { synchronized(engineLock) { engine?.free(); engine = null; loadedModelPath = null } }
         executor.shutdown()
     }
 }
